@@ -2,6 +2,7 @@
 
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { Channels } from '@shared/types'
+import { Configure } from './configure'
 import { registerIpc } from './ipc'
 import { Live } from './live'
 import { setRuntimeOverride } from './runtime'
@@ -47,7 +48,8 @@ async function main(): Promise<void> {
     logs: (lines) => send(Channels.log, lines)
   })
   store.subscribe((state) => send(Channels.stateChanged, state))
-  registerIpc(store, live)
+  const configure = new Configure((update) => send(Channels.configure, update))
+  registerIpc(store, live, configure)
 
   const open = (): void => {
     window = createMainWindow((visible) => live.setVisible(visible))
@@ -81,6 +83,7 @@ async function main(): Promise<void> {
     if (flushed) return
     event.preventDefault()
     live.stop()
+    configure.cancelAll()
     void store.flush().finally(() => {
       flushed = true
       app.quit()
