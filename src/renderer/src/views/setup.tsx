@@ -27,7 +27,7 @@ import {
   describeRun,
   describeSource,
   describeStack,
-  guessFor,
+  guessesFor,
   manifestState,
   orderedServices,
   problemLocation
@@ -202,7 +202,7 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
 
 function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimePlan }) {
   const app = plan.draft?.apps.find((candidate) => candidate.name === service.name)
-  const guesses = [guessFor(plan, service.name, 'script'), guessFor(plan, service.name, 'ports')].filter(Boolean)
+  const guesses = guessesFor(plan, service.name)
   return (
     <div className={`setup-row ${service.enabled ? '' : 'off'}`}>
       <div className="setup-main">
@@ -210,10 +210,22 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
           {service.name}
           <span className="tag">{MODE_TITLES[service.mode]}</span>
           {app && <span className="tag accent">{describeStack(app)}</span>}
+          {service.processes?.length ? <span className="tag">Sandbox</span> : null}
           {service.once && <span className="tag">Runs once</span>}
           {!service.enabled && <span className="tag">Disabled</span>}
         </div>
-        <code className="setup-run">{describeRun(service)}</code>
+        {service.processes?.length ? (
+          <div className="setup-processes">
+            {service.processes.map((process) => (
+              <div key={process.name} className="setup-process">
+                <span className="setup-process-name">{process.name}</span>
+                <code className="setup-run">{process.command}</code>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <code className="setup-run">{describeRun(service)}</code>
+        )}
         <div className="setup-meta">
           <span>{describeSource(service)}</span>
           {service.install && <span>Installs with “{service.install}” when dependencies change</span>}

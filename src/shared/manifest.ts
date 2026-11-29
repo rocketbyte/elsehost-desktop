@@ -54,6 +54,7 @@ export const MODE_TITLES: Record<RuntimeService['mode'], string> = {
 export function describeRun(service: RuntimeService): string {
   switch (service.mode) {
     case 'script':
+      if (service.processes?.length) return service.processes.map((p) => `${p.name}: ${p.command}`).join('\n')
       return service.script ?? ''
     case 'build':
       return service.command ? `${service.command} (built from ${service.build})` : `Built from ${service.build}`
@@ -78,6 +79,16 @@ export function problemLocation(problem: RuntimeProblem): string {
 /** The guess for a field of a drafted service, if any. */
 export function guessFor(plan: RuntimePlan, service: string, field: string): string | undefined {
   return plan.draft?.guesses.find((guess) => guess.path === `services.${service}.${field}`)?.reason
+}
+
+/** Every guess about a drafted service's fields, such as its sandbox
+ * processes' ports ("services.dev.ports[1]"). */
+export function guessesFor(plan: RuntimePlan, service: string): string[] {
+  const prefix = `services.${service}.`
+  return (plan.draft?.guesses ?? [])
+    .filter((guess) => guess.path.startsWith(prefix))
+    .map((guess) => guess.reason)
+    .filter((reason, i, all) => all.indexOf(reason) === i)
 }
 
 /** Services in run order, enabled first. */
