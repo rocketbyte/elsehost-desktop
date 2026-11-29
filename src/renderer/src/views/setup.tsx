@@ -1,37 +1,37 @@
-// The "How it runs" card: what the runtime detected in a project, why, and
-// controls to adjust it. Changes are saved to offload.config.yml, which the
-// runtime reads on every start, so the same setup works from the CLI too.
+// The "How it runs" card: what a project's offload.yml (the manifest) says,
+// or the manifest the runtime will create from what it detected. The file
+// belongs to the project's developers, so the app shows it and opens it for
+// editing instead of changing it.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
+  ArrowRight,
   ChevronRight,
   CircleCheck,
   CircleMinus,
-  Database,
   FileCode2,
   FileOutput,
   Info,
-  Layers,
-  Save,
+  Laptop,
+  Pencil,
+  RotateCw,
+  Server,
   Sparkles,
-  TriangleAlert,
-  Undo2
+  TriangleAlert
 } from 'lucide-react'
-import type { RuntimeDetectedApp, RuntimeDetection, RuntimePlan, RuntimeStep } from '@shared/types'
+import type { RuntimeHook, RuntimePlan, RuntimeService, RuntimeStep } from '@shared/types'
 import {
-  SERVICE_PORTS,
-  SERVICE_TITLES,
+  MODE_TITLES,
+  PHASE_TITLES,
   WORKSPACE_TITLES,
+  describeRun,
+  describeSource,
   describeStack,
-  disabledApps,
-  disabledServices,
-  hasEdits,
-  mergeConfig,
-  noEdits,
-  type AppEdit,
-  type ServiceEdit,
-  type SetupEdits
-} from '@shared/setup'
+  guessFor,
+  manifestState,
+  orderedServices,
+  problemLocation
+} from '@shared/manifest'
 import { api, cleanError, toast } from '../lib/store'
 import { Banner, Spinner } from '../components/ui'
 
@@ -41,293 +41,225 @@ interface SetupCardProps {
   plan: RuntimePlan
   /** Whether the project is running (changes apply on the next start). */
   running?: boolean
-  /** Called after the configuration changed, to preview again. */
+  /** Whether the project is being added; offload.yml is created on adding. */
+  adding?: boolean
+  /** Called to preview the project again, such as after offload.yml changed. */
   onChanged: () => void
 }
 
-/** Shows how a project runs and lets the user adjust detected projects. */
-export function SetupCard({ path, plan, running, onChanged }: SetupCardProps) {
-  if (plan.detection && plan.strategy === 'detect') {
-    return <DetectedSetup path={path} detection={plan.detection} running={running} onChanged={onChanged} />
+type Action = 'open' | 'create' | 'eject'
+
+/** Shows how a project runs, from its offload.yml or the draft of one. */
+export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardProps) {
+  const [busy, setBusy] = useState<Action | null>(null)
+  const [confirmEject, setConfirmEject] = useState(false)
+  const state = manifestState(plan)
+  if (state === 'unsupported') return null
+
+  const manifest = plan.manifest
+  const draft = plan.draft
+  const exists = manifest?.exists ?? true
+
+  const act = async (action: Action): Promise<void> => {
+    setBusy(action)
+    try {
+      if (action === 'open') {
+        await api.projects.openManifest(path)
+      } else if (action === 'create') {
+        await api.projects.createManifest(path)
+        toast('success', 'Created offload.yml', 'It’s yours: edit it to change how the project runs.')
+        onChanged()
+      } else {
+        await api.projects.eject(path)
+        toast('success', 'Ejected to compose.yaml', 'offload.yml now runs it, with the same hooks.')
+        setConfirmEject(false)
+        onChanged()
+      }
+    } catch (e) {
+      const titles: Record<Action, string> = { open: 'Couldn’t open offload.yml', create: 'Couldn’t create offload.yml', eject: 'Couldn’t eject' }
+      toast('error', titles[action], cleanError(e))
+    } finally {
+      setBusy(null)
+    }
   }
-  if (!plan.strategy) return null
+
+  const tag =
+    state === 'session'
+      ? 'offload.yml · session format'
+      : !exists
+        ? 'Draft · not created yet'
+        : manifest?.compose
+          ? `offload.yml · runs ${manifest.compose}`
+          : 'offload.yml'
+
   return (
     <div className="card setup">
       <div className="card-header">
         <FileCode2 size={15} />
         <h2>How it runs</h2>
-        <span className="tag">{plan.strategy === 'compose' ? `Docker Compose · ${plan.composeFile}` : 'Custom offload.yml'}</span>
+        <span className={`tag ${state === 'invalid' ? 'warn' : !exists ? 'accent' : ''}`}>{tag}</span>
+        <span className="grow" />
+        <button className="btn ghost sm" onClick={onChanged} title="Read offload.yml again">
+          <RotateCw size={13} /> Refresh
+        </button>
+        {exists && (
+          <button className="btn sm" disabled={busy !== null} onClick={() => void act('open')} title="Open offload.yml in your editor">
+            {busy === 'open' ? <Spinner /> : <Pencil size={13} />} Edit offload.yml
+          </button>
+        )}
       </div>
-      <div className="card-body text-2">
-        {plan.strategy === 'compose'
-          ? `Elsehost runs ${plan.composeFile} as it is. Every service it publishes opens on this computer.`
-          : 'Elsehost uses the offload.yml in this folder as you wrote it.'}
-      </div>
-    </div>
-  )
-}
 
-function DetectedSetup({ path, detection, running, onChanged }: { path: string; detection: RuntimeDetection; running?: boolean; onChanged: () => void }) {
-  const [edits, setEdits] = useState<SetupEdits>(noEdits)
-  const [saving, setSaving] = useState(false)
-  const [confirmEject, setConfirmEject] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+      <div className="card-body setup-intro">
+        {state === 'session' && (
+          <p className="text-2">
+            This project uses an older, session-format offload.yml, and Elsehost runs it as written. Run “offload init --force” to switch to a manifest.
+          </p>
+        )}
 
-  // A new detection result replaces any unsaved edits.
-  useEffect(() => setEdits(noEdits()), [detection])
+        {draft?.empty ? (
+          <Banner kind="warning" title="Elsehost couldn’t work out how to run this project">
+            {adding ? 'Adding it creates an offload.yml with an example. ' : 'Create an offload.yml with an example, then '}
+            Describe the project’s services there: a script to run and the image it runs in, a ready-made image, or a Dockerfile to build.
+          </Banner>
+        ) : (
+          manifest &&
+          !manifest.valid && (
+            <Banner kind="error" title={manifest.problems.length === 1 ? 'offload.yml has a problem' : `offload.yml has ${manifest.problems.length} problems`}>
+              <ul className="problems">
+                {manifest.problems.map((problem, index) => (
+                  <li key={index}>
+                    {problemLocation(problem) && <span className="mono">{problemLocation(problem)}</span>}
+                    <span>{problem.message}</span>
+                  </li>
+                ))}
+              </ul>
+              Fix it in offload.yml and save. Elsehost reads it again when you come back.
+            </Banner>
+          )
+        )}
 
-  const editApp = (name: string, patch: AppEdit): void =>
-    setEdits((current) => ({ ...current, apps: { ...current.apps, [name]: { ...current.apps[name], ...patch } } }))
-  const editService = (name: string, patch: ServiceEdit): void =>
-    setEdits((current) => ({ ...current, services: { ...current.services, [name]: { ...current.services[name], ...patch } } }))
-
-  const dirty = hasEdits(edits)
-  const offApps = useMemo(() => disabledApps(detection), [detection])
-  const offServices = useMemo(() => disabledServices(detection), [detection])
-  const warnings = detection.steps.filter((step) => step.level === 'warn')
-
-  const save = async (): Promise<void> => {
-    setSaving(true)
-    setError(null)
-    try {
-      await api.projects.saveConfig(path, mergeConfig(detection, edits))
-      toast('success', 'Saved to offload.config.yml', running ? 'Restart the project to apply the changes.' : 'Commit it so your team runs the project the same way.')
-      onChanged()
-    } catch (e) {
-      setError(cleanError(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const eject = async (): Promise<void> => {
-    setSaving(true)
-    setError(null)
-    try {
-      await api.projects.eject(path)
-      toast('success', 'Created compose.yaml', 'It’s yours to edit. Elsehost uses it from now on.')
-      setConfirmEject(false)
-      onChanged()
-    } catch (e) {
-      setError(cleanError(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const workspace = detection.workspace
-  const title = workspace ? `${WORKSPACE_TITLES[workspace.tool] ?? workspace.tool} · ${workspace.packageManager}` : 'Detected automatically'
-
-  return (
-    <div className="card setup">
-      <div className="card-header">
-        <Sparkles size={15} />
-        <h2>How it runs</h2>
-        <span className="tag accent">{title}</span>
-        {detection.configFile && <span className="tag">offload.config.yml</span>}
-      </div>
-      <div className="card-body" style={{ paddingBottom: 6 }}>
-        <p className="text-2" style={{ margin: '0 0 12px' }}>
-          No Compose file, so Elsehost runs each app in its own container on the host, with dependencies installed there. Adjust anything below.
-        </p>
-        {warnings.length > 0 && (
-          <Banner kind="warning" title={warnings.length === 1 ? 'Check one setting' : `Check ${warnings.length} settings`}>
-            {warnings.map((step) => (
-              <div key={step.message}>{step.message}</div>
-            ))}
+        {draft && !draft.empty && (
+          <Banner kind="info" title={adding ? 'Elsehost will create offload.yml' : 'offload.yml will be created on the first start'}>
+            {draft.workspace ? `${WORKSPACE_TITLES[draft.workspace.tool] ?? draft.workspace.tool} with ${draft.workspace.packageManager}. ` : ''}
+            This is what Elsehost found. The file is yours: edit it any time to change commands, images, ports, dependencies, or hooks.
           </Banner>
         )}
-        {detection.notes.map((note) => (
-          <Banner key={note} kind="info">
-            {note}
+        {draft && draft.guesses.length > 0 && (
+          <Banner kind="warning" title={draft.guesses.length === 1 ? 'Check one guess' : `Check ${draft.guesses.length} guesses`}>
+            They’re marked below, and with TODO(offload) in the file.
           </Banner>
-        ))}
-        {error && <Banner kind="error">{error}</Banner>}
+        )}
+        {running && exists && <p className="muted">Changes to offload.yml apply the next time the project starts.</p>}
       </div>
 
-      <div className="setup-section">
-        <Layers size={13} /> Apps
-      </div>
-      {detection.apps.map((app) => (
-        <AppRow key={app.name} app={app} published={detection.ports[app.name]} edit={edits.apps[app.name]} onEdit={(patch) => editApp(app.name, patch)} />
-      ))}
-      {offApps.map((name) => (
-        <div key={name} className={`setup-row ${edits.apps[name]?.enabled ? '' : 'off'}`}>
-          <Switch checked={edits.apps[name]?.enabled ?? false} onChange={(enabled) => editApp(name, { enabled })} label={`Run ${name}`} />
-          <div className="setup-main">
-            <div className="setup-title">{name}</div>
-            <div className="muted">Turned off{edits.apps[name]?.enabled ? '; turns back on when you save' : ''}</div>
-          </div>
-        </div>
-      ))}
-
-      {(detection.services.length > 0 || offServices.length > 0) && (
-        <div className="setup-section">
-          <Database size={13} /> Services
+      {manifest && manifest.services.length > 0 && (
+        <>
+          <div className="setup-section">Services</div>
+          {orderedServices(manifest).map((service) => (
+            <ServiceRow key={service.name} service={service} plan={plan} />
+          ))}
+        </>
+      )}
+      {manifest?.compose && (
+        <div className="setup-row">
+          <div className="setup-main text-2">Runs {manifest.compose} with Docker Compose. Every port it publishes opens on this computer.</div>
         </div>
       )}
-      {detection.services.map((service) => {
-        const edit = edits.services[service.name]
-        const enabled = edit?.enabled ?? true
-        const localPort = edit?.localPort === null ? undefined : (edit?.localPort ?? service.localPort)
-        const defaultPort = SERVICE_PORTS[service.kind] ?? 0
-        return (
-          <div key={service.name} className={`setup-row ${enabled ? '' : 'off'}`}>
-            <Switch checked={enabled} onChange={(value) => editService(service.name, { enabled: value })} label={`Run ${service.name}`} />
-            <div className="setup-main">
-              <div className="setup-title">
-                {service.name} <span className="tag">{SERVICE_TITLES[service.kind] ?? service.kind}</span>
-              </div>
-              <div className="muted">
-                {service.reason}. Apps get {service.envVars.join(', ') || 'its address'}.
-              </div>
-            </div>
-            <label className="toggle setup-expose" title="Reach it from database tools on this computer">
-              <input
-                type="checkbox"
-                checked={localPort !== undefined}
-                disabled={!enabled}
-                onChange={(e) => editService(service.name, { localPort: e.target.checked ? defaultPort + 10000 : null })}
-              />
-              On this computer
-              {localPort !== undefined && (
-                <PortInput value={localPort} onChange={(value) => editService(service.name, { localPort: value })} label={`${service.name} local port`} />
-              )}
-            </label>
-          </div>
-        )
-      })}
-      {offServices.map((name) => (
-        <div key={name} className={`setup-row ${edits.services[name]?.enabled ? '' : 'off'}`}>
-          <Switch checked={edits.services[name]?.enabled ?? false} onChange={(enabled) => editService(name, { enabled })} label={`Run ${name}`} />
-          <div className="setup-main">
-            <div className="setup-title">{name}</div>
-            <div className="muted">Turned off</div>
-          </div>
-        </div>
-      ))}
+      {manifest && manifest.hooks.length > 0 && <Hooks hooks={manifest.hooks} />}
+      {draft && <Steps steps={draft.steps} notes={draft.notes} />}
 
-      <Steps steps={detection.steps} />
-
-      <div className="setup-footer">
-        {confirmEject ? (
-          <>
-            <span className="grow text-2">
-              Write <span className="mono">compose.yaml</span> and <span className="mono">docker/dev-entrypoint.sh</span>? Elsehost stops detecting and uses them as they are.
-            </span>
-            <button className="btn" disabled={saving} onClick={() => setConfirmEject(false)}>
-              Cancel
+      {!adding && (state === 'draft' || draft?.empty || (manifest?.valid && manifest.services.length > 0 && !running)) && (
+        <div className="setup-footer">
+          {(state === 'draft' || draft?.empty) && (
+            <button className="btn" disabled={busy !== null} onClick={() => void act('create')}>
+              {busy === 'create' ? <Spinner /> : <Sparkles size={14} />} {draft?.empty ? 'Create offload.yml with an example' : 'Create offload.yml'}
             </button>
-            <button className="btn primary" disabled={saving} onClick={() => void eject()}>
-              {saving ? <Spinner /> : <FileOutput size={14} />} Create compose.yaml
-            </button>
-          </>
-        ) : (
-          <>
-            <button className="btn ghost" disabled={saving || dirty} onClick={() => setConfirmEject(true)} title="Turn this setup into a Compose file you own">
-              <FileOutput size={14} /> Eject to compose.yaml
-            </button>
-            <span className="grow" />
-            {dirty && (
-              <button className="btn" disabled={saving} onClick={() => setEdits(noEdits())}>
-                <Undo2 size={14} /> Discard
+          )}
+          {exists &&
+            manifest?.valid &&
+            manifest.services.length > 0 &&
+            !running &&
+            (confirmEject ? (
+              <>
+                <span className="text-2 grow">Write compose.yaml from these services and point offload.yml at it?</span>
+                <button className="btn sm" onClick={() => setConfirmEject(false)}>
+                  Cancel
+                </button>
+                <button className="btn sm primary" disabled={busy !== null} onClick={() => void act('eject')}>
+                  {busy === 'eject' ? <Spinner /> : null} Eject
+                </button>
+              </>
+            ) : (
+              <button className="link-btn" onClick={() => setConfirmEject(true)} title="Maintain a Compose file yourself instead">
+                <FileOutput size={13} /> Eject to compose.yaml
               </button>
-            )}
-            <button className="btn primary" disabled={!dirty || saving} onClick={() => void save()}>
-              {saving ? <Spinner /> : <Save size={14} />} Save to offload.config.yml
-            </button>
-          </>
-        )}
-      </div>
+            ))}
+        </div>
+      )}
     </div>
   )
 }
 
-function AppRow({ app, published, edit, onEdit }: { app: RuntimeDetectedApp; published?: number; edit?: AppEdit; onEdit: (patch: AppEdit) => void }) {
-  const enabled = edit?.enabled ?? true
-  const command = edit?.command ?? app.command
-  const port = edit?.port ?? app.port ?? 0
-  const localPort = edit?.localPort ?? published ?? port
-  const [showWhy, setShowWhy] = useState(false)
+function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimePlan }) {
+  const app = plan.draft?.apps.find((candidate) => candidate.name === service.name)
+  const guesses = [guessFor(plan, service.name, 'script'), guessFor(plan, service.name, 'ports')].filter(Boolean)
   return (
-    <div className={`setup-row ${enabled ? '' : 'off'}`}>
-      <Switch checked={enabled} onChange={(value) => onEdit({ enabled: value })} label={`Run ${app.name}`} />
+    <div className={`setup-row ${service.enabled ? '' : 'off'}`}>
       <div className="setup-main">
         <div className="setup-title">
-          {app.name}
-          <span className="tag">{describeStack(app)}</span>
-          {app.path !== '.' && <span className="muted mono" style={{ fontSize: 11.5 }}>{app.path}</span>}
-          {app.confidence === 'low' && (
-            <span className="tag warn" title="Some settings are guesses">
-              <TriangleAlert size={11} /> Check
-            </span>
-          )}
-          <button className="link-btn" onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>
-            {showWhy ? 'Hide details' : 'Why?'}
-          </button>
+          {service.name}
+          <span className="tag">{MODE_TITLES[service.mode]}</span>
+          {app && <span className="tag accent">{describeStack(app)}</span>}
+          {service.once && <span className="tag">Runs once</span>}
+          {!service.enabled && <span className="tag">Disabled</span>}
         </div>
-        <input
-          className="input mono setup-command"
-          value={command}
-          disabled={!enabled || app.language === 'docker'}
-          spellCheck={false}
-          aria-label={`${app.name} command`}
-          onChange={(e) => onEdit({ command: e.target.value })}
-          title={app.language === 'docker' ? 'Runs the image its Dockerfile builds' : 'The command that starts the app'}
-        />
-        {showWhy && (
-          <ul className="setup-why">
-            {app.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-            {app.image && <li>Image {app.image}</li>}
-            {app.install && <li>Installs with “{app.install}” (only when dependency files change)</li>}
-            {app.uses?.length ? <li>Uses {app.uses.join(', ')}</li> : null}
-          </ul>
+        <code className="setup-run">{describeRun(service)}</code>
+        <div className="setup-meta">
+          <span>{describeSource(service)}</span>
+          {service.install && <span>Installs with “{service.install}” when dependencies change</span>}
+          {service.dependsOn.length > 0 && <span>Waits for {service.dependsOn.join(', ')}</span>}
+        </div>
+        {guesses.length > 0 && (
+          <div className="setup-guess">
+            <TriangleAlert size={12} /> {guesses.join('; ')}
+          </div>
         )}
       </div>
-      {app.port !== undefined && app.port !== 0 ? (
-        <div className="setup-ports">
-          <label>
-            <span>Listens on</span>
-            <PortInput value={port} disabled={!enabled} onChange={(value) => onEdit({ port: value })} label={`${app.name} port`} />
-          </label>
-          <label>
-            <span>Opens at localhost:</span>
-            <PortInput value={localPort} disabled={!enabled} onChange={(value) => onEdit({ localPort: value })} label={`${app.name} local port`} />
-          </label>
-        </div>
-      ) : (
-        <div className="setup-ports muted">No port</div>
-      )}
+      <div className="setup-ports">
+        {service.ports.length === 0 ? (
+          <span className="muted">No ports</span>
+        ) : (
+          service.ports.map((port) => (
+            <span key={port.local} className="port" title={`Port ${port.container} in the container`}>
+              localhost:{port.local}
+              {port.local !== port.container && (
+                <>
+                  {' '}
+                  <ArrowRight size={11} /> {port.container}
+                </>
+              )}
+            </span>
+          ))
+        )}
+      </div>
     </div>
   )
 }
 
-function PortInput({ value, onChange, disabled, label }: { value: number; onChange: (value: number) => void; disabled?: boolean; label: string }) {
+function Hooks({ hooks }: { hooks: RuntimeHook[] }) {
   return (
-    <input
-      className="input mono port-input"
-      type="number"
-      min={1}
-      max={65535}
-      value={value || ''}
-      disabled={disabled}
-      aria-label={label}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => {
-        const next = Number.parseInt(e.target.value, 10)
-        if (Number.isInteger(next) && next >= 1 && next <= 65535) onChange(next)
-      }}
-    />
-  )
-}
-
-function Switch({ checked, onChange, label }: { checked: boolean; onChange: (checked: boolean) => void; label: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`switch ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}>
-      <span />
-    </button>
+    <>
+      <div className="setup-section">Hooks</div>
+      {hooks.map((hook, index) => (
+        <div key={index} className="setup-row hook-row">
+          <span className="hook-phase">{PHASE_TITLES[hook.phase]}</span>
+          <code className="setup-run grow">{hook.command}</code>
+          <span className="hook-where" title={hook.local ? 'Runs on this computer' : 'Runs on the host, in the project folder'}>
+            {hook.local ? <Laptop size={12} /> : <Server size={12} />} {hook.local ? 'This computer' : 'Host'}
+          </span>
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -338,7 +270,7 @@ const STEP_ICONS = {
   info: <Info size={13} className="step-info" />
 }
 
-function Steps({ steps }: { steps: RuntimeStep[] }) {
+function Steps({ steps, notes }: { steps: RuntimeStep[]; notes: string[] }) {
   const [open, setOpen] = useState(false)
   if (steps.length === 0) return null
   return (
@@ -352,6 +284,12 @@ function Steps({ steps }: { steps: RuntimeStep[] }) {
             <li key={index}>
               {STEP_ICONS[step.level]}
               <span>{step.message}</span>
+            </li>
+          ))}
+          {notes.map((note) => (
+            <li key={note}>
+              {STEP_ICONS.warn}
+              <span>{note}</span>
             </li>
           ))}
         </ol>

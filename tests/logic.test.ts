@@ -94,49 +94,41 @@ test('app page URLs are recognized for custom schemes and dev servers', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Setup edits
+// Manifest display
 
-import { describeStack, disabledApps, hasEdits, mergeConfig, noEdits } from '../src/shared/setup.ts'
-import type { RuntimeDetection } from '../src/shared/types.ts'
+import { canStart, describeRun, describeStack, guessFor, manifestState, problemLocation } from '../src/shared/manifest.ts'
+import type { RuntimePlan } from '../src/shared/types.ts'
 
-const detection: RuntimeDetection = {
-  apps: [
-    { name: 'web', path: 'apps/web', language: 'node', framework: 'next', version: '22', workingDir: '.', command: 'pnpm dev', port: 3000, confidence: 'high', reasons: [] },
-    { name: 'api', path: 'apps/api', language: 'node', workingDir: 'apps/api', command: 'pnpm start', port: 3000, confidence: 'low', reasons: [] }
-  ],
-  services: [{ name: 'postgres', kind: 'postgres', reason: 'api uses "pg"', envVars: ['DATABASE_URL'] }],
-  steps: [],
-  notes: [],
-  ports: { web: 3000, api: 3001 },
-  config: { version: 1, apps: { docs: { enabled: false }, web: { env: { A: '1' } } }, ignore: ['/tmp'] }
-}
+const plan = (patch: Partial<RuntimePlan>): RuntimePlan => ({ server: 'homelab', source: 'existing', forwards: [], warnings: [], running: false, ...patch })
+const manifest = { file: '/p/offload.yml', exists: true, valid: true, problems: [], services: [], hooks: [] }
 
-test('mergeConfig writes only what differs and keeps existing settings', () => {
-  const edits = noEdits()
-  assert.equal(hasEdits(edits), false)
-  edits.apps.web = { command: 'pnpm dev', port: 3000, localPort: 3000 }
-  edits.apps.api = { command: ' pnpm run dev ', port: 4000, localPort: 4100 }
-  edits.apps.docs = { enabled: true }
-  edits.services.postgres = { localPort: 15432 }
-  assert.equal(hasEdits(edits), true)
-  assert.deepEqual(mergeConfig(detection, edits), {
-    version: 1,
-    apps: { web: { env: { A: '1' } }, api: { command: 'pnpm run dev', port: 4000, localPort: 4100 } },
-    services: { postgres: { localPort: 15432 } },
-    ignore: ['/tmp']
-  })
-  // The input isn't modified.
-  assert.deepEqual(detection.config?.apps?.docs, { enabled: false })
+test('manifest state', () => {
+  assert.equal(manifestState(plan({})), 'unsupported')
+  assert.equal(manifestState(plan({ strategy: 'session' })), 'session')
+  assert.equal(manifestState(plan({ strategy: 'manifest', manifest })), 'ready')
+  assert.equal(manifestState(plan({ manifest: { ...manifest, exists: false } })), 'draft')
+  assert.equal(manifestState(plan({ manifest: { ...manifest, valid: false } })), 'invalid')
 })
 
-test('mergeConfig turns apps and services off and on', () => {
-  const edits = noEdits()
-  edits.apps.web = { enabled: false }
-  edits.services.postgres = { enabled: false, localPort: null }
-  const config = mergeConfig(detection, edits)
-  assert.deepEqual(config.apps?.web, { enabled: false, env: { A: '1' } })
-  assert.deepEqual(config.services, { postgres: { enabled: false } })
-  assert.deepEqual(disabledApps(detection), ['docs'])
+test('projects with an invalid manifest or failed checks can’t start', () => {
+  assert.equal(canStart(undefined), false)
+  assert.equal(canStart(plan({ manifest })), true)
+  assert.equal(canStart(plan({ manifest: { ...manifest, valid: false } })), false)
+  assert.equal(canStart(plan({ report: { server: 'homelab', ok: false, checks: [] } })), false)
+  // Older runtimes don't report a manifest.
+  assert.equal(canStart(plan({})), true)
+})
+
+test('describing services, problems, and guesses', () => {
+  const base = { name: 'web', enabled: true, ports: [], dependsOn: [] }
+  assert.equal(describeRun({ ...base, mode: 'script', image: 'node:22', script: 'pnpm dev' }), 'pnpm dev')
+  assert.equal(describeRun({ ...base, mode: 'image', image: 'postgres:17' }), 'The image’s own command')
+  assert.equal(describeRun({ ...base, mode: 'build', build: 'api' }), 'Built from api')
+  assert.equal(problemLocation({ line: 12, path: 'services.web.ports[0]', message: 'x' }), 'Line 12 · services.web.ports[0]')
+  assert.equal(problemLocation({ message: 'x' }), '')
+  const drafted = plan({ draft: { apps: [], services: [], steps: [], notes: [], empty: false, yaml: '', guesses: [{ path: 'services.web.ports', reason: 'a guess' }] } })
+  assert.equal(guessFor(drafted, 'web', 'ports'), 'a guess')
+  assert.equal(guessFor(drafted, 'web', 'script'), undefined)
 })
 
 test('describeStack', () => {

@@ -121,67 +121,84 @@ export interface RuntimeDetectedService {
   localPort?: number
 }
 
-/** offload.config.yml, as JSON. Every field is optional. */
-export interface ProjectConfig {
-  version: number
-  source?: 'auto' | 'compose' | 'detect'
-  detect?: boolean
-  apps?: Record<string, AppConfig>
-  services?: Record<string, ServiceConfig>
-  ignore?: string[]
+/** A problem in offload.yml, with its location when known. */
+export interface RuntimeProblem {
+  /** The field, such as "services.web.ports[0]". */
+  path?: string
+  /** The 1-based line number. */
+  line?: number
+  message: string
 }
 
-export interface AppConfig {
-  enabled?: boolean
-  path?: string
+export type ServiceMode = 'script' | 'image' | 'build'
+
+/** A service in offload.yml. */
+export interface RuntimeService {
+  name: string
+  mode: ServiceMode
+  enabled: boolean
   image?: string
-  dockerfile?: string
+  /** The build context, for services built from a Dockerfile. */
+  build?: string
   workingDir?: string
   install?: string
+  script?: string
   command?: string
-  port?: number
-  localPort?: number
-  env?: Record<string, string>
-  uses?: string[]
+  ports: { local: number; container: number }[]
+  dependsOn: string[]
+  once?: boolean
 }
 
-export interface ServiceConfig {
-  enabled?: boolean
-  kind?: string
-  image?: string
-  localPort?: number
+export type HookPhase = 'before_start' | 'after_start' | 'before_stop' | 'after_stop'
+
+/** A lifecycle hook in offload.yml. */
+export interface RuntimeHook {
+  phase: HookPhase
+  /** Runs on this computer instead of the server. */
+  local: boolean
+  command: string
 }
 
-export interface RuntimeDetection {
+/** offload.yml, the project manifest (runtime 0.20 and later). */
+export interface RuntimeManifest {
+  file: string
+  /** False when the runtime will create it from detection. */
+  exists: boolean
+  valid: boolean
+  problems: RuntimeProblem[]
+  name?: string
+  /** A Compose file that runs instead of services. */
+  compose?: string
+  services: RuntimeService[]
+  hooks: RuntimeHook[]
+}
+
+/** What detection found, when offload.yml will be created from it. */
+export interface RuntimeDraft {
   composeFile?: string
-  configFile?: string
-  config?: ProjectConfig
   workspace?: { tool: string; packageManager: string }
   apps: RuntimeDetectedApp[]
   services: RuntimeDetectedService[]
   steps: RuntimeStep[]
+  /** Settings that were guessed, by field. */
+  guesses: { path: string; reason: string }[]
   notes: string[]
-  ports: Record<string, number>
-}
-
-/** The output of "offload detect --json". */
-export interface RuntimeDetectResult {
-  directory: string
-  strategy: 'compose' | 'detect'
-  detection?: RuntimeDetection
-  compose?: string
-  error?: string
+  /** Nothing runnable was found. */
+  empty: boolean
+  /** The offload.yml that will be written. */
+  yaml: string
 }
 
 export interface RuntimePlan {
   server: string
+  /** "generated" when offload.yml will be created from detection. */
   source: 'generated' | 'existing'
   /** How the project runs (runtime 0.20 and later). */
-  strategy?: 'compose' | 'detect' | 'existing'
-  /** Whether offload.yml is kept up to date by the runtime. */
-  managed?: boolean
-  /** What was detected, for projects without their own Compose file. */
-  detection?: RuntimeDetection
+  strategy?: 'manifest' | 'compose' | 'session'
+  /** offload.yml, or the draft that will be created (runtime 0.20 and later). */
+  manifest?: RuntimeManifest
+  /** Detection, when offload.yml will be created. */
+  draft?: RuntimeDraft
   composeFile?: string
   remoteDirectory?: string
   ignores?: string[]
@@ -328,11 +345,13 @@ export interface ElsehostApi {
     start(id: string): Promise<void>
     stop(id: string): Promise<void>
     revealFolder(id: string): Promise<void>
-    /** Detects how a folder would run, without writing anything. */
-    detect(path: string): Promise<RuntimeDetectResult>
-    /** Writes offload.config.yml in a folder. */
-    saveConfig(path: string, config: ProjectConfig): Promise<void>
-    /** Writes the detected setup as compose.yaml in a folder. */
+    /** Reads the project's offload.yml and status again. */
+    refresh(id: string): Promise<void>
+    /** Creates offload.yml in a folder from what the runtime detects. */
+    createManifest(path: string): Promise<void>
+    /** Opens a folder's offload.yml in the default editor. */
+    openManifest(path: string): Promise<void>
+    /** Turns offload.yml's services into compose.yaml. */
     eject(path: string): Promise<string>
   }
 
@@ -376,8 +395,9 @@ export const Channels = {
   projectsStart: 'projects:start',
   projectsStop: 'projects:stop',
   projectsReveal: 'projects:reveal',
-  projectsDetect: 'projects:detect',
-  projectsSaveConfig: 'projects:save-config',
+  projectsRefresh: 'projects:refresh',
+  projectsCreateManifest: 'projects:create-manifest',
+  projectsOpenManifest: 'projects:open-manifest',
   projectsEject: 'projects:eject',
   logsFollow: 'logs:follow',
   logsStop: 'logs:stop',

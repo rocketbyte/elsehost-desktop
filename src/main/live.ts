@@ -186,6 +186,18 @@ export class Live {
     this.events.projectStatus(status)
   }
 
+  /**
+   * Reads every project's plan again, such as when the window regains focus
+   * after the user edited offload.yml. Calls within a few seconds are merged.
+   */
+  refreshProjects(): void {
+    const now = Date.now()
+    if (now - this.lastProjectsRefresh < 3_000) return
+    this.lastProjectsRefresh = now
+    for (const project of this.store.get().projects) void this.refreshProject(project.id)
+  }
+  private lastProjectsRefresh = 0
+
   /** Reads a project's plan and whether it's running. Local only. */
   async refreshProject(projectId: string): Promise<void> {
     const project = this.project(projectId)

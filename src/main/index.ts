@@ -51,6 +51,8 @@ async function main(): Promise<void> {
 
   const open = (): void => {
     window = createMainWindow((visible) => live.setVisible(visible))
+    // offload.yml may have been edited in another app.
+    window.on('focus', () => live.refreshProjects())
     window.on('closed', () => {
       window = undefined
       live.setVisible(false)

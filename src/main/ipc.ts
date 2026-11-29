@@ -2,13 +2,13 @@
 // before touching the store, the runtime, or the shell.
 
 import { stat } from 'node:fs/promises'
-import { basename, isAbsolute } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
-import { Channels, type AppState, type Host, type Project, type RuntimeDetectResult, type RuntimeInfo } from '@shared/types'
+import { Channels, type AppState, type Host, type Project, type RuntimeInfo } from '@shared/types'
 import { isValidSshTarget } from '@shared/logic'
 import { checkHost, preview, type Live } from './live'
-import { locateRuntime, run, runJson, runtimeVersion, setRuntimeOverride } from './runtime'
+import { locateRuntime, run, runtimeVersion, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
 import { readSshConfigHosts } from './sshconfig'
 import type { Store } from './store'
@@ -26,46 +26,6 @@ function handle<A extends z.ZodTuple>(channel: string, args: A, handler: (...inp
     return handler(...(parsed.data as z.infer<A>))
   })
 }
-
-// offload.config.yml, as sent by the renderer. The runtime validates it again
-// before writing; this keeps malformed or oversized input out of the process.
-const serviceName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/, 'Names use lowercase letters, digits, dashes, and underscores.')
-const relativePath = z
-  .string()
-  .max(1024)
-  .refine((p) => !/^[\\/]/.test(p) && !p.includes(':') && !p.includes('\0') && !p.split(/[\\/]/).includes('..'), 'Use a path inside the project.')
-const command = z.string().max(4096).refine((c) => !c.includes('\0'), 'Commands can’t contain NUL characters.')
-const port = z.number().int().min(0).max(65535)
-const appConfig = z
-  .object({
-    enabled: z.boolean(),
-    path: relativePath,
-    image: z.string().max(512),
-    dockerfile: relativePath,
-    workingDir: relativePath,
-    install: command,
-    command,
-    port,
-    localPort: port,
-    env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(256), z.string().max(8192)),
-    uses: z.array(serviceName).max(32)
-  })
-  .partial()
-  .strict()
-const serviceConfig = z
-  .object({ enabled: z.boolean(), kind: z.enum(['postgres', 'mysql', 'redis', 'mongo']), image: z.string().max(512), localPort: port })
-  .partial()
-  .strict()
-const projectConfig = z
-  .object({
-    version: z.literal(1),
-    source: z.enum(['auto', 'compose', 'detect']).optional(),
-    detect: z.boolean().optional(),
-    apps: z.record(serviceName, appConfig).optional(),
-    services: z.record(serviceName, serviceConfig).optional(),
-    ignore: z.array(z.string().min(1).max(1024)).max(200).optional()
-  })
-  .strict()
 
 async function assertDirectory(path: string): Promise<void> {
   const info = await stat(path).catch(() => undefined)
@@ -189,23 +149,28 @@ export function registerIpc(store: Store, live: Live): void {
   })
   handle(Channels.projectsStart, z.tuple([id]), (projectId) => live.startProject(findProject(projectId).id))
   handle(Channels.projectsStop, z.tuple([id]), (projectId) => live.stopProject(findProject(projectId).id))
-  handle(Channels.projectsDetect, z.tuple([folder]), async (path): Promise<RuntimeDetectResult> => {
-    await assertDirectory(path)
-    return runJson<RuntimeDetectResult>(['detect', '--json'], { cwd: path, timeoutMs: 30_000 })
-  })
-  handle(Channels.projectsSaveConfig, z.tuple([folder, projectConfig]), async (path, config) => {
+  handle(Channels.projectsCreateManifest, z.tuple([folder]), async (path) => {
     await assertWritableProject(path)
-    const result = await run(['init', '--stdin'], { cwd: path, input: JSON.stringify(config), timeoutMs: 30_000 })
-    if (result.code !== 0) throw new Error(lastLine(result.stderr) || 'Couldn’t save offload.config.yml.')
+    const result = await run(['init'], { cwd: path, timeoutMs: 60_000 })
+    if (result.code !== 0) throw new Error(lastLine(result.stderr) || 'Couldn’t create offload.yml.')
     refreshProjectAt(path)
+  })
+  handle(Channels.projectsOpenManifest, z.tuple([folder]), async (path) => {
+    await assertWritableProject(path)
+    const file = join(path, 'offload.yml')
+    const info = await stat(file).catch(() => undefined)
+    if (!info?.isFile()) throw new Error('This project doesn’t have an offload.yml yet.')
+    const error = await shell.openPath(file)
+    if (error) throw new Error(error)
   })
   handle(Channels.projectsEject, z.tuple([folder]), async (path): Promise<string> => {
     await assertWritableProject(path)
     const result = await run(['eject'], { cwd: path, timeoutMs: 30_000 })
-    if (result.code !== 0) throw new Error(lastLine(result.stderr) || 'Couldn’t write compose.yaml.')
+    if (result.code !== 0) throw new Error(lastLine(result.stderr) || 'Couldn’t eject to compose.yaml.')
     refreshProjectAt(path)
     return lastLine(result.stdout.split('\n')[0] ?? '')
   })
+  handle(Channels.projectsRefresh, z.tuple([id]), (projectId) => live.refreshProject(findProject(projectId).id))
   handle(Channels.projectsReveal, z.tuple([id]), async (projectId) => {
     const error = await shell.openPath(findProject(projectId).path)
     if (error) throw new Error(error)
