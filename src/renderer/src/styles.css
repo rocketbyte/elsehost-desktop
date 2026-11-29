@@ -584,3 +584,4 @@ td.nowrap { white-space: nowrap; }
 .configure-diff span { display: block; padding: 0 10px; white-space: pre; }
 .configure-diff .added { background: var(--green-soft); }
 .configure-diff .removed { background: var(--red-soft); }
+.setup-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; }

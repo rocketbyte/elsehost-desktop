@@ -5,6 +5,7 @@
 // Nothing here starts the project.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { diffLines } from 'diff'
 import {
   CircleAlert,
@@ -167,7 +168,8 @@ export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureD
       </>
     )
 
-  return (
+  // A portal, so that it stacks above the dialog it's opened from.
+  return createPortal(
     <Modal
       wide
       title="Configure with Claude Code"
@@ -192,7 +194,8 @@ export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureD
         </>
       )}
       {stage === 'review' && proposal && <Review proposal={proposal} answers={answers} onAnswer={setAnswers} />}
-    </Modal>
+    </Modal>,
+    document.body
   )
 }
 

@@ -226,7 +226,9 @@ export function Modal({
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+      // Only the topmost dialog closes, when dialogs are stacked.
+      const overlays = document.querySelectorAll('.overlay')
+      if (event.key === 'Escape' && ref.current?.parentElement === overlays[overlays.length - 1]) onClose()
     }
     window.addEventListener('keydown', onKey)
     ref.current?.querySelector<HTMLElement>('input, select, button.primary')?.focus()
