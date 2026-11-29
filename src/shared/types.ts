@@ -133,6 +133,12 @@ export interface RuntimeProblem {
 export type ServiceMode = 'script' | 'image' | 'build'
 
 /** A service in offload.yml. */
+/** A named command of a sandbox service. */
+export interface RuntimeProcess {
+  name: string
+  command: string
+}
+
 export interface RuntimeService {
   name: string
   mode: ServiceMode
@@ -143,6 +149,8 @@ export interface RuntimeService {
   workingDir?: string
   install?: string
   script?: string
+  /** Commands that run side by side in a sandbox, instead of script. */
+  processes?: RuntimeProcess[]
   command?: string
   ports: { local: number; container: number }[]
   dependsOn: string[]

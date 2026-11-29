@@ -96,7 +96,7 @@ test('app page URLs are recognized for custom schemes and dev servers', () => {
 // ---------------------------------------------------------------------------
 // Manifest display
 
-import { canStart, describeRun, describeStack, guessFor, manifestState, problemLocation } from '../src/shared/manifest.ts'
+import { canStart, describeRun, describeStack, guessFor, guessesFor, manifestState, problemLocation } from '../src/shared/manifest.ts'
 import type { RuntimePlan } from '../src/shared/types.ts'
 
 const plan = (patch: Partial<RuntimePlan>): RuntimePlan => ({ server: 'homelab', source: 'existing', forwards: [], warnings: [], running: false, ...patch })
@@ -123,12 +123,18 @@ test('describing services, problems, and guesses', () => {
   const base = { name: 'web', enabled: true, ports: [], dependsOn: [] }
   assert.equal(describeRun({ ...base, mode: 'script', image: 'node:22', script: 'pnpm dev' }), 'pnpm dev')
   assert.equal(describeRun({ ...base, mode: 'image', image: 'postgres:17' }), 'The image’s own command')
+  assert.equal(
+    describeRun({ ...base, mode: 'script', image: 'node:22', processes: [{ name: 'api', command: 'pnpm dev' }, { name: 'web', command: 'vite' }] }),
+    'api: pnpm dev\nweb: vite'
+  )
   assert.equal(describeRun({ ...base, mode: 'build', build: 'api' }), 'Built from api')
   assert.equal(problemLocation({ line: 12, path: 'services.web.ports[0]', message: 'x' }), 'Line 12 · services.web.ports[0]')
   assert.equal(problemLocation({ message: 'x' }), '')
   const drafted = plan({ draft: { apps: [], services: [], steps: [], notes: [], empty: false, yaml: '', guesses: [{ path: 'services.web.ports', reason: 'a guess' }] } })
   assert.equal(guessFor(drafted, 'web', 'ports'), 'a guess')
   assert.equal(guessFor(drafted, 'web', 'script'), undefined)
+  assert.deepEqual(guessesFor(drafted, 'web'), ['a guess'])
+  assert.deepEqual(guessesFor(drafted, 'we'), [])
 })
 
 test('describeStack', () => {
