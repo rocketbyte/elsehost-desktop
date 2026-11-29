@@ -605,3 +605,4 @@ td.nowrap { white-space: nowrap; }
 .run-problem pre { margin: 6px 0 0; max-height: 140px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-word; color: var(--text-2); }
 .run-state.failed { color: var(--red); }
 .run-note { display: flex; gap: 6px; align-items: flex-start; padding: 0 20px 8px; font-size: 12px; color: var(--text-2); }
+.setup-env-args { color: var(--accent-text); }
