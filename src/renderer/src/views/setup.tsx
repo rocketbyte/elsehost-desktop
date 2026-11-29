@@ -58,6 +58,16 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
   const claude = useClaudeCheck()
   const state = manifestState(plan)
   if (state === 'unsupported') return null
+  const canConfigure = state !== 'session' && Boolean(claude?.available && claude.claude)
+  // Where Elsehost couldn't work it out, offer Claude Code right in the message.
+  const configureOffer = canConfigure && (
+    <div className="setup-offer">
+      <button className="btn sm primary" onClick={() => setConfiguring(true)}>
+        <Sparkles size={13} /> Let Claude Code configure it
+      </button>
+      <span className="muted">It reads the project and proposes an offload.yml for you to review. It can’t run anything.</span>
+    </div>
+  )
 
   const manifest = plan.manifest
   const draft = plan.draft
@@ -108,7 +118,7 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
         <button className="btn ghost sm" onClick={onChanged} title="Read offload.yml again">
           <RotateCw size={13} /> Refresh
         </button>
-        {!adding && state !== 'session' && claude?.available && claude.claude && (
+        {canConfigure && (
           <button
             className="btn sm"
             onClick={() => setConfiguring(true)}
@@ -135,6 +145,7 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
           <Banner kind="warning" title="Elsehost couldn’t work out how to run this project">
             {adding ? 'Adding it creates an offload.yml with an example. ' : 'Create an offload.yml with an example, then '}
             Describe the project’s services there: a script to run and the image it runs in, a ready-made image, or a Dockerfile to build.
+            {configureOffer}
           </Banner>
         ) : (
           manifest &&
@@ -149,6 +160,7 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
                 ))}
               </ul>
               Fix it in offload.yml and save. Elsehost reads it again when you come back.
+              {configureOffer}
             </Banner>
           )
         )}
