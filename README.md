@@ -103,14 +103,17 @@ To release:
 2. Bump `version` in `package.json`, commit, and push a matching tag, for
    example `git tag v0.2.0 && git push origin v0.2.0`.
 3. `.github/workflows/release.yml` builds and signs the installers on macOS,
-   Windows, and Linux and uploads them to a draft GitHub release. Review the
-   draft, then publish it.
+   Windows, and Linux and uploads them to a draft release in the public
+   [rocketbyte/elsehost-releases](https://github.com/rocketbyte/elsehost-releases)
+   repository, which holds only binaries. Review the draft, then publish it;
+   installed apps pick up the update from there.
 
 Signing is skipped, with a warning, until these repository secrets are set:
 
 | Secret | Purpose |
 | --- | --- |
 | `RUNTIME_RELEASES_TOKEN` | Read access to offload-runtime releases (required) |
+| `RELEASES_PUBLISH_TOKEN` | Write access to elsehost-releases (required to publish) |
 | `MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD` | Developer ID Application certificate |
 | `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization |
 | `WIN_CERTIFICATE_P12_BASE64`, `WIN_CERTIFICATE_PASSWORD` | Windows code signing certificate |

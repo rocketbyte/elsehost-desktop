@@ -1,8 +1,9 @@
 name: Release
 
 # Pushing a tag like v0.2.0 builds signed installers for every platform and
-# uploads them, with update metadata, to a draft GitHub release. Review the
-# draft and publish it to make the update available.
+# uploads them, with update metadata, to a draft release in the public
+# rocketbyte/elsehost-releases repository. Review the draft and publish it to
+# make the update available to installed apps.
 #
 # The runtime version bundled into the installers is pinned in package.json
 # ("elsehost.runtimeVersion") and downloaded from that runtime release, with
@@ -11,6 +12,10 @@ name: Release
 # Secrets (signing is skipped, with a warning, when they're missing):
 #   RUNTIME_RELEASES_TOKEN       Read access to rocketbyte/offload-runtime
 #                                releases (fine-grained token, Contents: read).
+#   RELEASES_PUBLISH_TOKEN       Write access to rocketbyte/elsehost-releases
+#                                (fine-grained token, Contents: read and write).
+#                                One token with both permissions can be used
+#                                for both secrets.
 #   MAC_CERTIFICATE_P12_BASE64   Developer ID Application certificate (.p12).
 #   MAC_CERTIFICATE_PASSWORD
 #   APPLE_API_KEY_P8_BASE64      App Store Connect API key for notarization.
@@ -54,7 +59,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         shell: bash
@@ -118,7 +123,7 @@ jobs:
 
       - name: Build and publish installers
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_PUBLISH_TOKEN }}
         run: |
           npm run build
           publish=never
