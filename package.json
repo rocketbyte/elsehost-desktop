@@ -31,14 +31,19 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "preview": "electron-vite preview",
     "test": "node --test --experimental-strip-types tests/*.test.ts",
-    "dist": "npm run runtime && npm run build && electron-builder",
-    "dist:mac": "npm run runtime && npm run build && electron-builder --mac",
-    "dist:win": "npm run runtime && npm run build && electron-builder --win",
-    "dist:linux": "npm run runtime && npm run build && electron-builder --linux",
-    "runtime": "node scripts/fetch-runtime.mjs"
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:linux": "npm run build && electron-builder --linux",
+    "runtime": "node scripts/fetch-runtime.mjs",
+    "runtime:release": "node scripts/fetch-runtime.mjs --release"
   },
   "engines": {
     "node": ">=22"
   },
-  "homepage": "https://elsehost.com"
+  "homepage": "https://elsehost.com",
+  "elsehost": {
+    "runtimeVersion": "0.19.0",
+    "runtimeRepository": "rocketbyte/offload-runtime"
+  }
 }
