@@ -1,7 +1,7 @@
 {
   "name": "elsehost-desktop",
   "productName": "Elsehost",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run your Docker projects on another machine and use them on localhost.",
   "main": "./out/main/index.js",
   "author": "RocketByte",
@@ -9,9 +9,6 @@
   "private": true,
   "dependencies": {
     "electron-updater": "6.8.11",
-    "lucide-react": "1.83.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -22,6 +19,9 @@
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "lucide-react": "1.83.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "7.0.2",
     "vite": "8.4.0"
   },
@@ -44,6 +44,15 @@
   "homepage": "https://elsehost.com",
   "elsehost": {
     "runtimeVersion": "0.19.0",
-    "runtimeRepository": "rocketbyte/offload-runtime"
+    "runtimeRepository": "rocketbyte/offload-runtime",
+    "agentPlatforms": [
+      "linux_amd64",
+      "linux_arm64",
+      "darwin_amd64",
+      "darwin_arm64",
+      "windows_amd64",
+      "windows_arm64",
+      "freebsd_amd64"
+    ]
   }
 }
