@@ -69,11 +69,11 @@ linux:
 appImage:
   artifactName: Elsehost-${version}-${arch}.AppImage
 
-# Updates are served from private GitHub Releases for now. Switch to a
-# generic HTTPS provider (your own update server) before public launch.
+# Installers and update metadata are published to a public, binaries-only
+# repository so installed apps can check for updates without credentials.
+# Releases start as drafts; publishing the draft makes the update live.
 publish:
   provider: github
   owner: rocketbyte
-  repo: elsehost-desktop
-  private: true
+  repo: elsehost-releases
   releaseType: draft
