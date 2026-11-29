@@ -327,6 +327,48 @@ export interface AddProjectInput {
   name?: string
 }
 
+/** Whether the developer's Claude Code can configure projects (`offload configure check --json`). */
+export interface ConfigureCheck {
+  available: boolean
+  claude?: { path: string; version: string }
+  problem?: string
+}
+
+/** One step of a configure run, from `offload configure --json` (format v1). */
+export interface ConfigureEvent {
+  v: number
+  kind: 'started' | 'context' | 'read' | 'search' | 'validate' | 'note' | 'proposal' | 'finished' | 'error' | (string & {})
+  title: string
+  detail?: string
+  failed?: boolean
+}
+
+/** A configure event, for the project folder it belongs to. */
+export interface ConfigureUpdate {
+  path: string
+  event?: ConfigureEvent
+  /** Set when the run ends: whether it produced a proposal, or why not. */
+  done?: { ok: boolean; message?: string }
+}
+
+/** A command a manifest runs, and where. */
+export interface ConfigureCommand {
+  field: string
+  where: 'container' | 'server' | 'local' | (string & {})
+  run: string
+}
+
+/** A proposal from `offload configure show --json`. */
+export interface ConfigureProposal {
+  proposal: string
+  current: string
+  summary: string
+  questions: string[]
+  validation?: { valid: boolean; warnings: string[]; commands: ConfigureCommand[] }
+  createdAt: string
+  stale: boolean
+}
+
 export type Unsubscribe = () => void
 
 export interface ElsehostApi {
@@ -363,6 +405,18 @@ export interface ElsehostApi {
     eject(path: string): Promise<string>
   }
 
+  /** Proposing offload.yml with the developer's own Claude Code, read-only. */
+  configure: {
+    check(): Promise<ConfigureCheck>
+    /** Starts a run; progress arrives through onConfigure. */
+    start(path: string, answers: string[]): Promise<void>
+    cancel(path: string): Promise<void>
+    show(path: string): Promise<ConfigureProposal>
+    /** Writes the proposal to offload.yml; never starts the project. */
+    apply(path: string): Promise<void>
+    discard(path: string): Promise<void>
+  }
+
   logs: {
     /** Streams `docker logs -f` for a container; returns the log source key. */
     followContainer(hostId: string, containerName: string): Promise<string>
@@ -382,6 +436,7 @@ export interface ElsehostApi {
   onProjectStatus(callback: (status: ProjectStatus) => void): Unsubscribe
   /** Log lines arrive in batches. */
   onLog(callback: (lines: LogLine[]) => void): Unsubscribe
+  onConfigure(callback: (update: ConfigureUpdate) => void): Unsubscribe
 }
 
 // IPC channel names, kept in one place so main and preload can't drift.
@@ -412,9 +467,16 @@ export const Channels = {
   logsActivity: 'logs:activity',
   settingsUpdate: 'settings:update',
   openUrl: 'shell:open-url',
+  configureCheck: 'configure:check',
+  configureStart: 'configure:start',
+  configureCancel: 'configure:cancel',
+  configureShow: 'configure:show',
+  configureApply: 'configure:apply',
+  configureDiscard: 'configure:discard',
   // Events from main to renderer.
   stateChanged: 'event:state',
   hostStatus: 'event:host-status',
   projectStatus: 'event:project-status',
-  log: 'event:log'
+  log: 'event:log',
+  configure: 'event:configure'
 } as const

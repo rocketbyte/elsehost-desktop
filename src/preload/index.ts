@@ -2,7 +2,7 @@
 // small, typed API; the renderer never gets ipcRenderer or Node APIs.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { Channels, type ElsehostApi, type LogLine } from '../shared/types'
+import { Channels, type ConfigureUpdate, type ElsehostApi, type LogLine } from '../shared/types'
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args)
 
@@ -39,6 +39,14 @@ const api: ElsehostApi = {
     openManifest: (path) => invoke(Channels.projectsOpenManifest, path),
     eject: (path) => invoke(Channels.projectsEject, path)
   },
+  configure: {
+    check: () => invoke(Channels.configureCheck),
+    start: (path, answers) => invoke(Channels.configureStart, path, answers),
+    cancel: (path) => invoke(Channels.configureCancel, path),
+    show: (path) => invoke(Channels.configureShow, path),
+    apply: (path) => invoke(Channels.configureApply, path),
+    discard: (path) => invoke(Channels.configureDiscard, path)
+  },
   logs: {
     followContainer: (hostId, name) => invoke(Channels.logsFollow, hostId, name),
     stopFollowing: (source) => invoke(Channels.logsStop, source),
@@ -51,7 +59,8 @@ const api: ElsehostApi = {
   onState: (callback) => subscribe(Channels.stateChanged, callback),
   onHostStatus: (callback) => subscribe(Channels.hostStatus, callback),
   onProjectStatus: (callback) => subscribe(Channels.projectStatus, callback),
-  onLog: (callback) => subscribe<LogLine[]>(Channels.log, callback)
+  onLog: (callback) => subscribe<LogLine[]>(Channels.log, callback),
+  onConfigure: (callback) => subscribe<ConfigureUpdate>(Channels.configure, callback)
 }
 
 contextBridge.exposeInMainWorld('elsehost', api)

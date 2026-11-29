@@ -34,6 +34,7 @@ import {
 } from '@shared/manifest'
 import { api, cleanError, toast } from '../lib/store'
 import { Banner, Spinner } from '../components/ui'
+import { ConfigureDialog, useClaudeCheck } from './configure'
 
 interface SetupCardProps {
   /** The project folder. */
@@ -53,6 +54,8 @@ type Action = 'open' | 'create' | 'eject'
 export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardProps) {
   const [busy, setBusy] = useState<Action | null>(null)
   const [confirmEject, setConfirmEject] = useState(false)
+  const [configuring, setConfiguring] = useState(false)
+  const claude = useClaudeCheck()
   const state = manifestState(plan)
   if (state === 'unsupported') return null
 
@@ -94,6 +97,9 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
 
   return (
     <div className="card setup">
+      {configuring && claude?.claude && (
+        <ConfigureDialog path={path} claude={claude.claude} onClose={() => setConfiguring(false)} onApplied={onChanged} />
+      )}
       <div className="card-header">
         <FileCode2 size={15} />
         <h2>How it runs</h2>
@@ -102,6 +108,15 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
         <button className="btn ghost sm" onClick={onChanged} title="Read offload.yml again">
           <RotateCw size={13} /> Refresh
         </button>
+        {!adding && state !== 'session' && claude?.available && claude.claude && (
+          <button
+            className="btn sm"
+            onClick={() => setConfiguring(true)}
+            title="Your Claude Code reads the project and proposes an offload.yml for you to review. It can’t run anything."
+          >
+            <Sparkles size={13} /> Configure with Claude Code
+          </button>
+        )}
         {exists && (
           <button className="btn sm" disabled={busy !== null} onClick={() => void act('open')} title="Open offload.yml in your editor">
             {busy === 'open' ? <Spinner /> : <Pencil size={13} />} Edit offload.yml

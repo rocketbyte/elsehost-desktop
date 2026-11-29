@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electro
 import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo } from '@shared/types'
 import { isValidSshTarget } from '@shared/logic'
+import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
 import { locateRuntime, run, runtimeVersion, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
@@ -32,7 +33,7 @@ async function assertDirectory(path: string): Promise<void> {
   if (!info?.isDirectory()) throw new Error('That folder doesn’t exist.')
 }
 
-export function registerIpc(store: Store, live: Live): void {
+export function registerIpc(store: Store, live: Live, configure: Configure): void {
   // Folders the user picked in this session. Only these and saved projects
   // can be written to, so the renderer can't write files anywhere else.
   const chosenFolders = new Set<string>()
@@ -171,6 +172,29 @@ export function registerIpc(store: Store, live: Live): void {
     return lastLine(result.stdout.split('\n')[0] ?? '')
   })
   handle(Channels.projectsRefresh, z.tuple([id]), (projectId) => live.refreshProject(findProject(projectId).id))
+
+  // Configuring with the developer's Claude Code. Runs only write
+  // .offload/proposal.*, and applying only writes offload.yml.
+  handle(Channels.configureCheck, z.tuple([]), () => configure.check())
+  handle(Channels.configureStart, z.tuple([folder, z.array(z.string().trim().min(1).max(2000)).max(20)]), async (path, answers) => {
+    await assertWritableProject(path)
+    await configure.start(path, answers)
+  })
+  handle(Channels.configureCancel, z.tuple([folder]), (path) => configure.cancel(path))
+  handle(Channels.configureShow, z.tuple([folder]), async (path) => {
+    await assertWritableProject(path)
+    return configure.show(path)
+  })
+  handle(Channels.configureApply, z.tuple([folder]), async (path) => {
+    await assertWritableProject(path)
+    if (configure.running(path)) throw new Error('Wait for Claude Code to finish first.')
+    await configure.apply(path)
+    refreshProjectAt(path)
+  })
+  handle(Channels.configureDiscard, z.tuple([folder]), async (path) => {
+    await assertWritableProject(path)
+    await configure.discard(path)
+  })
   handle(Channels.projectsReveal, z.tuple([id]), async (projectId) => {
     const error = await shell.openPath(findProject(projectId).path)
     if (error) throw new Error(error)

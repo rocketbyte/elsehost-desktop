@@ -555,3 +555,32 @@ td.nowrap { white-space: nowrap; }
 .hook-where { flex-shrink: 0; display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-3); }
 .problems { margin: 6px 0 8px; padding-left: 16px; display: grid; gap: 4px; }
 .problems li span.mono { margin-right: 8px; color: var(--text-2); }
+
+/* Configure with Claude Code */
+.configure-consent p { margin: 0 0 10px; }
+.configure-consent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.configure-consent li { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); }
+.configure-consent li svg { flex: none; margin-top: 2px; color: var(--accent-text); }
+.configure-timeline { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.configure-event { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; min-width: 0; }
+.configure-event > svg { flex: none; margin-top: 2px; color: var(--text-2); }
+.configure-event > div { min-width: 0; }
+.configure-event.failed > svg { color: var(--amber); }
+.configure-event.kind-error > svg { color: var(--red); }
+.configure-event.kind-proposal > svg, .configure-event.kind-finished > svg { color: var(--green); }
+.configure-event.note { padding-left: 21px; }
+.configure-note { color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.configure-detail { margin: 4px 0 0; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.configure-dot { flex: none; width: 13px; }
+.configure-review { display: flex; flex-direction: column; gap: 14px; }
+.configure-summary p { margin: 0 0 4px; }
+.configure-questions label { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.configure-questions textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: inherit; resize: vertical; }
+.configure-commands { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.configure-commands li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; }
+.configure-commands li.outside .tag { background: var(--amber-soft); color: var(--amber); }
+.configure-commands code { font-family: var(--mono); overflow-wrap: anywhere; }
+.configure-diff { margin: 6px 0 0; padding: 8px 0; max-height: 40vh; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.configure-diff span { display: block; padding: 0 10px; white-space: pre; }
+.configure-diff .added { background: var(--green-soft); }
+.configure-diff .removed { background: var(--red-soft); }
