@@ -5,6 +5,7 @@ import { isValidSshTarget } from '@shared/logic'
 import { api, cleanError, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, CheckList, Modal, Spinner } from '../components/ui'
 import { SetupCard } from './setup'
+import { canStart } from '@shared/manifest'
 
 export function Dialogs() {
   const dialog = useStore((s) => s.dialog)
@@ -215,6 +216,9 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
     if (!path) return
     setSaving(true)
     try {
+      // The manifest is the project's own file: create it now, from what was
+      // detected, so the developers can check and edit it.
+      if (plan?.manifest && !plan.manifest.exists) await api.projects.createManifest(path)
       const project = await api.projects.add({ path, hostId, name: name.trim() || undefined })
       onClose()
       navigate({ view: 'project', id: project.id })
@@ -232,7 +236,7 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
     }
   }
 
-  const blocked = !plan || (plan.report && !plan.report.ok)
+  const blocked = !canStart(plan ?? undefined) || Boolean(plan?.draft?.empty)
   const host = hosts.find((h) => h.id === hostId)
 
   return (
@@ -297,7 +301,7 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
               {w}
             </Banner>
           ))}
-          {path && <SetupCard path={path} plan={plan} running={plan.running} onChanged={() => setRevision((r) => r + 1)} />}
+          {path && <SetupCard path={path} plan={plan} running={plan.running} adding onChanged={() => setRevision((r) => r + 1)} />}
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="card-header">
               <h2>What will happen</h2>
@@ -307,11 +311,13 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
               <dl className="specs">
                 <dt>Project file</dt>
                 <dd>
-                  {plan.source === 'existing' && !plan.managed
-                    ? 'Uses the existing offload.yml'
-                    : plan.strategy === 'detect'
-                      ? 'Generated from the detected apps'
-                      : `Generated from ${plan.composeFile}`}
+                  {plan.strategy === 'session'
+                    ? 'Uses the existing offload.yml as written'
+                    : plan.manifest && !plan.manifest.exists
+                      ? 'Creates offload.yml from what was detected'
+                      : plan.source === 'existing'
+                        ? 'Uses the existing offload.yml'
+                        : `Generated from ${plan.composeFile}`}
                 </dd>
                 {plan.remoteDirectory && (
                   <>

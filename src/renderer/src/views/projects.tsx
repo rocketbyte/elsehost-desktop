@@ -20,6 +20,7 @@ import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '.
 import { LogViewer } from '../components/shell'
 import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, StatePill, Tabs } from '../components/ui'
 import { SetupCard } from './setup'
+import { isManifestInvalid } from '@shared/manifest'
 
 /** Containers for a project plus the remote-port → localhost-port map. */
 function useProjectRuntime(project: Project | undefined, status: ProjectStatus | undefined) {
@@ -69,6 +70,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
   const state = status?.state ?? 'stopped'
   const busy = state === 'starting' || state === 'stopping'
   const url = status?.plan?.forwards.find((f) => f.url)?.url
+  const startBlocked = isManifestInvalid(status?.plan)
   return (
     <span onClick={(event) => event.stopPropagation()}>
       {state === 'running' ? (
@@ -76,7 +78,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
           <Square size={15} />
         </button>
       ) : (
-        <button className="icon-btn play" title="Start" aria-label="Start" disabled={busy} onClick={() => void startProject(project)}>
+        <button className="icon-btn play" title={startBlocked ? 'Fix offload.yml first' : 'Start'} aria-label="Start" disabled={busy || startBlocked} onClick={() => void startProject(project)}>
           <Play size={16} />
         </button>
       )}
@@ -265,6 +267,7 @@ export function ProjectDetail({ id }: { id: string }) {
   const busy = state === 'starting' || state === 'stopping'
   const plan = status?.plan
   const url = plan?.forwards.find((f) => f.url)?.url
+  const startBlocked = isManifestInvalid(plan)
 
   return (
     <div className="page">
@@ -296,7 +299,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <Square size={14} /> Stop
             </button>
           ) : (
-            <button className="btn primary" disabled={busy} onClick={() => void startProject(project)}>
+            <button className="btn primary" disabled={busy || startBlocked} title={startBlocked ? 'Fix the problems in offload.yml first' : undefined} onClick={() => void startProject(project)}>
               <Play size={15} /> {state === 'starting' ? 'Starting…' : 'Start'}
             </button>
           )}
@@ -398,7 +401,7 @@ export function ProjectDetail({ id }: { id: string }) {
         <div className="grid cols-2">
           {plan && (
             <div style={{ gridColumn: '1 / -1' }}>
-              <SetupCard path={project.path} plan={plan} running={state === 'running'} onChanged={() => undefined} />
+              <SetupCard path={project.path} plan={plan} running={state === 'running'} onChanged={() => void api.projects.refresh(project.id)} />
             </div>
           )}
           <div className="card">
@@ -412,7 +415,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 <dd title={project.path}>{project.path}</dd>
                 <dt>Project file</dt>
                 <dd>
-                  {plan?.managed ? 'offload.yml (kept up to date by Elsehost)' : plan?.source === 'existing' ? 'offload.yml' : 'Generated on first start'}
+                  {plan?.manifest && !plan.manifest.exists ? 'offload.yml (created on first start)' : 'offload.yml'}
                 </dd>
                 {plan?.composeFile && (
                   <>

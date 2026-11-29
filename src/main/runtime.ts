@@ -90,8 +90,6 @@ export interface RunResult {
 export interface RunOptions {
   cwd?: string
   timeoutMs?: number
-  /** Text written to the command's standard input. */
-  input?: string
 }
 
 /**
@@ -134,7 +132,6 @@ function runAt(path: string, args: string[], options: RunOptions): Promise<RunRe
         resolve({ code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })
       }
     )
-    if (options.input !== undefined) child.stdin?.end(options.input)
   })
 }
 

@@ -34,8 +34,9 @@ const api: ElsehostApi = {
     start: (id) => invoke(Channels.projectsStart, id),
     stop: (id) => invoke(Channels.projectsStop, id),
     revealFolder: (id) => invoke(Channels.projectsReveal, id),
-    detect: (path) => invoke(Channels.projectsDetect, path),
-    saveConfig: (path, config) => invoke(Channels.projectsSaveConfig, path, config),
+    refresh: (id) => invoke(Channels.projectsRefresh, id),
+    createManifest: (path) => invoke(Channels.projectsCreateManifest, path),
+    openManifest: (path) => invoke(Channels.projectsOpenManifest, path),
     eject: (path) => invoke(Channels.projectsEject, path)
   },
   logs: {
