@@ -33,7 +33,10 @@ const api: ElsehostApi = {
     remove: (id) => invoke(Channels.projectsRemove, id),
     start: (id) => invoke(Channels.projectsStart, id),
     stop: (id) => invoke(Channels.projectsStop, id),
-    revealFolder: (id) => invoke(Channels.projectsReveal, id)
+    revealFolder: (id) => invoke(Channels.projectsReveal, id),
+    detect: (path) => invoke(Channels.projectsDetect, path),
+    saveConfig: (path, config) => invoke(Channels.projectsSaveConfig, path, config),
+    eject: (path) => invoke(Channels.projectsEject, path)
   },
   logs: {
     followContainer: (hostId, name) => invoke(Channels.logsFollow, hostId, name),

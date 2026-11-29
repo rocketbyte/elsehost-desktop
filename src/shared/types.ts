@@ -83,9 +83,105 @@ export interface RuntimeForward {
   url?: string
 }
 
+export type RuntimeStepLevel = 'info' | 'found' | 'skip' | 'warn'
+
+export interface RuntimeStep {
+  level: RuntimeStepLevel
+  message: string
+}
+
+export interface RuntimeDetectedApp {
+  name: string
+  path: string
+  language: string
+  framework?: string
+  version?: string
+  image?: string
+  dockerfile?: string
+  workingDir: string
+  install?: string
+  installDir?: string
+  packageManager?: string
+  command: string
+  port?: number
+  localPort?: number
+  env?: Record<string, string>
+  confidence: 'high' | 'medium' | 'low'
+  reasons: string[]
+  ignores?: string[]
+  uses?: string[]
+}
+
+export interface RuntimeDetectedService {
+  name: string
+  kind: 'postgres' | 'mysql' | 'redis' | 'mongo' | (string & {})
+  reason: string
+  envVars: string[]
+  image?: string
+  localPort?: number
+}
+
+/** offload.config.yml, as JSON. Every field is optional. */
+export interface ProjectConfig {
+  version: number
+  source?: 'auto' | 'compose' | 'detect'
+  detect?: boolean
+  apps?: Record<string, AppConfig>
+  services?: Record<string, ServiceConfig>
+  ignore?: string[]
+}
+
+export interface AppConfig {
+  enabled?: boolean
+  path?: string
+  image?: string
+  dockerfile?: string
+  workingDir?: string
+  install?: string
+  command?: string
+  port?: number
+  localPort?: number
+  env?: Record<string, string>
+  uses?: string[]
+}
+
+export interface ServiceConfig {
+  enabled?: boolean
+  kind?: string
+  image?: string
+  localPort?: number
+}
+
+export interface RuntimeDetection {
+  composeFile?: string
+  configFile?: string
+  config?: ProjectConfig
+  workspace?: { tool: string; packageManager: string }
+  apps: RuntimeDetectedApp[]
+  services: RuntimeDetectedService[]
+  steps: RuntimeStep[]
+  notes: string[]
+  ports: Record<string, number>
+}
+
+/** The output of "offload detect --json". */
+export interface RuntimeDetectResult {
+  directory: string
+  strategy: 'compose' | 'detect'
+  detection?: RuntimeDetection
+  compose?: string
+  error?: string
+}
+
 export interface RuntimePlan {
   server: string
   source: 'generated' | 'existing'
+  /** How the project runs (runtime 0.20 and later). */
+  strategy?: 'compose' | 'detect' | 'existing'
+  /** Whether offload.yml is kept up to date by the runtime. */
+  managed?: boolean
+  /** What was detected, for projects without their own Compose file. */
+  detection?: RuntimeDetection
   composeFile?: string
   remoteDirectory?: string
   ignores?: string[]
@@ -232,6 +328,12 @@ export interface ElsehostApi {
     start(id: string): Promise<void>
     stop(id: string): Promise<void>
     revealFolder(id: string): Promise<void>
+    /** Detects how a folder would run, without writing anything. */
+    detect(path: string): Promise<RuntimeDetectResult>
+    /** Writes offload.config.yml in a folder. */
+    saveConfig(path: string, config: ProjectConfig): Promise<void>
+    /** Writes the detected setup as compose.yaml in a folder. */
+    eject(path: string): Promise<string>
   }
 
   logs: {
@@ -274,6 +376,9 @@ export const Channels = {
   projectsStart: 'projects:start',
   projectsStop: 'projects:stop',
   projectsReveal: 'projects:reveal',
+  projectsDetect: 'projects:detect',
+  projectsSaveConfig: 'projects:save-config',
+  projectsEject: 'projects:eject',
   logsFollow: 'logs:follow',
   logsStop: 'logs:stop',
   logsActivity: 'logs:activity',

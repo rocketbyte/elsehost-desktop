@@ -4,6 +4,7 @@ import type { RuntimePlan, RuntimeReport, SshConfigHost } from '@shared/types'
 import { isValidSshTarget } from '@shared/logic'
 import { api, cleanError, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, CheckList, Modal, Spinner } from '../components/ui'
+import { SetupCard } from './setup'
 
 export function Dialogs() {
   const dialog = useStore((s) => s.dialog)
@@ -158,13 +159,21 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Bumped after the setup changes, to preview again.
+  const [revision, setRevision] = useState(0)
 
-  // Preview whenever the folder or host changes.
+  // A new folder or host starts a fresh preview.
+  useEffect(() => {
+    setPlan(null)
+    setRevision(0)
+  }, [path, hostId])
+
+  // Preview whenever the folder, host, or setup changes. The previous plan
+  // stays on screen while the setup is previewed again.
   useEffect(() => {
     if (!path || !hostId) return
     let cancelled = false
     setLoading(true)
-    setPlan(null)
     setError(null)
     api.projects
       .preview(path, hostId)
@@ -174,7 +183,7 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
     return () => {
       cancelled = true
     }
-  }, [path, hostId])
+  }, [path, hostId, revision])
 
   if (hosts.length === 0) {
     return (
@@ -230,7 +239,7 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
     <Modal
       wide
       title="Add a project"
-      subtitle="Choose a folder with a Docker Compose file. Elsehost syncs it to the host and runs it there."
+      subtitle="Choose any project folder. Elsehost uses its Compose file or works out how to run it, then runs it on the host."
       onClose={onClose}
       footer={
         <>
@@ -273,9 +282,9 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
         </div>
       </div>
 
-      {loading && (
+      {loading && !plan && (
         <Banner kind="info" title="Reading the project and checking the host…">
-          Parsing the Compose file and checking {host?.name} and your local ports.
+          Working out how to run it, and checking {host?.name} and your local ports.
         </Banner>
       )}
       {error && <Banner kind="error">{error}</Banner>}
@@ -288,14 +297,22 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
               {w}
             </Banner>
           ))}
+          {path && <SetupCard path={path} plan={plan} running={plan.running} onChanged={() => setRevision((r) => r + 1)} />}
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="card-header">
               <h2>What will happen</h2>
+              {loading && <Spinner />}
             </div>
             <div className="card-body">
               <dl className="specs">
                 <dt>Project file</dt>
-                <dd>{plan.source === 'existing' ? 'Uses the existing offload.yml' : `Generated from ${plan.composeFile}`}</dd>
+                <dd>
+                  {plan.source === 'existing' && !plan.managed
+                    ? 'Uses the existing offload.yml'
+                    : plan.strategy === 'detect'
+                      ? 'Generated from the detected apps'
+                      : `Generated from ${plan.composeFile}`}
+                </dd>
                 {plan.remoteDirectory && (
                   <>
                     <dt>Syncs to</dt>

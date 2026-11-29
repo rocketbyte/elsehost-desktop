@@ -90,6 +90,8 @@ export interface RunResult {
 export interface RunOptions {
   cwd?: string
   timeoutMs?: number
+  /** Text written to the command's standard input. */
+  input?: string
 }
 
 /**
@@ -113,7 +115,7 @@ export function run(args: string[], options: RunOptions = {}): Promise<RunResult
 
 function runAt(path: string, args: string[], options: RunOptions): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       path,
       args,
       {
@@ -132,6 +134,7 @@ function runAt(path: string, args: string[], options: RunOptions): Promise<RunRe
         resolve({ code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })
       }
     )
+    if (options.input !== undefined) child.stdin?.end(options.input)
   })
 }
 
