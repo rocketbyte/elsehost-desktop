@@ -11,8 +11,10 @@ files:
   - "!**/*.map"
 # The runtime ships next to the app, outside the asar archive, so it can be
 # executed. The CLI and agent bundle versions must match exactly.
+# Each installer gets the runtime for its own platform and architecture,
+# prepared by scripts/fetch-runtime.mjs.
 extraResources:
-  - from: resources/bin
+  - from: resources/runtime/${os}-${arch}
     to: bin
     filter: ["**/*"]
 asar: true

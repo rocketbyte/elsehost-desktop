@@ -11,6 +11,11 @@ import { startAutoUpdates } from './updater'
 import { createMainWindow } from './window'
 
 app.setName('Elsehost')
+
+// --user-data-dir=<path> runs a separate profile (for testing or a second
+// account). It must be applied before the single-instance lock is taken.
+const userDataOverride = app.commandLine.getSwitchValue('user-data-dir')
+if (userDataOverride) app.setPath('userData', userDataOverride)
 if (process.platform === 'win32') app.setAppUserModelId('com.rocketbyte.elsehost')
 
 // One instance only: a second launch focuses the existing window.

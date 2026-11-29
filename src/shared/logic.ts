@@ -71,3 +71,21 @@ export function formatPort(port: { hostPort?: number; containerPort: number; pro
     ? `${port.hostPort}→${port.containerPort}/${port.protocol}`
     : `${port.containerPort}/${port.protocol}`
 }
+
+/**
+ * Whether a URL belongs to the app's own page. In development the page is
+ * served over http, so origins are compared. Packaged builds use a custom
+ * scheme, whose origin is opaque ("null") in the WHATWG URL parser, so scheme
+ * and host are compared instead.
+ */
+export function isAppPageUrl(raw: string | undefined, scheme: string, host: string, devUrl?: string): boolean {
+  if (!raw) return false
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  if (devUrl) return url.origin === new URL(devUrl).origin
+  return url.protocol === `${scheme}:` && url.host === host
+}

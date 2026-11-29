@@ -7,9 +7,11 @@
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { app, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { isAppPageUrl } from '@shared/logic'
 
 export const APP_SCHEME = 'app'
-export const APP_ORIGIN = `${APP_SCHEME}://elsehost`
+export const APP_HOST = 'elsehost'
+export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`
 
 const DEV_URL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
 
@@ -18,8 +20,9 @@ export function rendererUrl(): string {
   return DEV_URL ?? `${APP_ORIGIN}/index.html`
 }
 
-function trustedOrigin(): string {
-  return DEV_URL ? new URL(DEV_URL).origin : APP_ORIGIN
+/** Whether a URL belongs to the app's own page. */
+export function isTrustedAppUrl(raw: string | undefined): boolean {
+  return isAppPageUrl(raw, APP_SCHEME, APP_HOST, DEV_URL)
 }
 
 /** Must run before the app is ready. */
@@ -59,7 +62,7 @@ export function registerAppProtocol(): void {
     const url = new URL(request.url)
     const relative = normalize(decodeURIComponent(url.pathname)).replace(/^[/\\]+/, '')
     const path = join(root, relative || 'index.html')
-    if (url.host !== 'elsehost' || !(path === root || path.startsWith(root + sep))) {
+    if (url.host !== APP_HOST || !(path === root || path.startsWith(root + sep))) {
       return new Response('Not found', { status: 404 })
     }
     try {
@@ -97,7 +100,7 @@ export function hardenSessions(): void {
       return { action: 'deny' }
     })
     contents.on('will-navigate', (event, url) => {
-      if (new URL(url).origin !== trustedOrigin()) event.preventDefault()
+      if (!isTrustedAppUrl(url)) event.preventDefault()
     })
     contents.on('will-attach-webview', (event) => event.preventDefault())
   })
@@ -105,8 +108,7 @@ export function hardenSessions(): void {
 
 /** Rejects IPC from anything other than the app's own page. */
 export function assertTrustedSender(event: IpcMainInvokeEvent): void {
-  const url = event.senderFrame?.url
-  if (!url || new URL(url).origin !== trustedOrigin()) {
+  if (!isTrustedAppUrl(event.senderFrame?.url)) {
     throw new Error('Untrusted IPC sender.')
   }
 }

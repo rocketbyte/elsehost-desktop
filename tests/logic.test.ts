@@ -4,6 +4,7 @@ import {
   composeProjectName,
   computeHealth,
   formatPort,
+  isAppPageUrl,
   isValidContainerName,
   isValidSshTarget,
   sanitizeProjectName
@@ -76,4 +77,18 @@ Match host foo
     { alias: 'lab2', hostName: 'hlssh.example.com', user: 'starlin' },
     { alias: 'vps', hostName: '203.0.113.9' }
   ])
+})
+
+test('app page URLs are recognized for custom schemes and dev servers', () => {
+  // Custom schemes have an opaque origin, which once made every packaged IPC call fail.
+  assert.equal(new URL('app://elsehost/index.html').origin, 'null')
+  assert.ok(isAppPageUrl('app://elsehost/index.html', 'app', 'elsehost'))
+  assert.ok(!isAppPageUrl('app://evil/index.html', 'app', 'elsehost'))
+  assert.ok(!isAppPageUrl('https://elsehost/index.html', 'app', 'elsehost'))
+  assert.ok(!isAppPageUrl('file:///index.html', 'app', 'elsehost'))
+  assert.ok(!isAppPageUrl(undefined, 'app', 'elsehost'))
+  assert.ok(!isAppPageUrl('not a url', 'app', 'elsehost'))
+  assert.ok(isAppPageUrl('http://localhost:5173/', 'app', 'elsehost', 'http://localhost:5173'))
+  assert.ok(!isAppPageUrl('http://localhost:5174/', 'app', 'elsehost', 'http://localhost:5173'))
+  assert.ok(!isAppPageUrl('app://elsehost/index.html', 'app', 'elsehost', 'http://localhost:5173'))
 })

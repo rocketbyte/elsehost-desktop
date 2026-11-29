@@ -12,6 +12,9 @@ import { app } from 'electron'
 
 const EXECUTABLE = process.platform === 'win32' ? 'offload.exe' : 'offload'
 
+/** electron-builder's platform names, used for resources/runtime/<os>-<arch>. */
+const BUILDER_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'mac', win32: 'win', linux: 'linux' }
+
 /**
  * GUI apps on macOS and Linux don't inherit the login shell's PATH, but ssh
  * configurations often rely on tools such as cloudflared from Homebrew.
@@ -59,7 +62,7 @@ async function isExecutable(path: string): Promise<boolean> {
 function candidates(): string[] {
   const bundled = app.isPackaged
     ? join(process.resourcesPath, 'bin', EXECUTABLE)
-    : join(app.getAppPath(), 'resources', 'bin', EXECUTABLE)
+    : join(app.getAppPath(), 'resources', 'runtime', `${BUILDER_OS[process.platform] ?? process.platform}-${process.arch}`, EXECUTABLE)
   const list = [bundled, join(homedir(), '.local', 'bin', EXECUTABLE)]
   for (const dir of (childEnv().PATH ?? '').split(delimiter)) {
     if (dir) list.push(join(dir, EXECUTABLE))
@@ -89,8 +92,26 @@ export interface RunOptions {
   timeoutMs?: number
 }
 
-export async function run(args: string[], options: RunOptions = {}): Promise<RunResult> {
-  const path = await locateRuntime()
+/**
+ * Runs an operation with the runtime's path. If the cached binary has
+ * disappeared (an update, a rebuild, or a changed install), the location is
+ * looked up again once instead of failing until the app restarts.
+ */
+async function withRuntime<T>(operation: (path: string) => Promise<T>): Promise<T> {
+  try {
+    return await operation(await locateRuntime())
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    cachedPath = undefined
+    return operation(await locateRuntime())
+  }
+}
+
+export function run(args: string[], options: RunOptions = {}): Promise<RunResult> {
+  return withRuntime((path) => runAt(path, args, options))
+}
+
+function runAt(path: string, args: string[], options: RunOptions): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     execFile(
       path,
@@ -138,9 +159,10 @@ export interface StreamOptions extends RunOptions {
 }
 
 /** Runs a command, streaming its output line by line. */
-export async function runStreaming(args: string[], options: StreamOptions): Promise<number> {
-  const path = await locateRuntime()
-  return streamProcess(spawn(path, args, { cwd: options.cwd, env: childEnv(), windowsHide: true }), options)
+export function runStreaming(args: string[], options: StreamOptions): Promise<number> {
+  return withRuntime((path) =>
+    streamProcess(spawn(path, args, { cwd: options.cwd, env: childEnv(), windowsHide: true }), options)
+  )
 }
 
 export function streamProcess(child: ChildProcess, options: StreamOptions): Promise<number> {

@@ -29,7 +29,7 @@ Requirements: Node.js 22+ and a runtime build (CLI + agent bundle).
 
 ```sh
 npm install
-npm run runtime   # copies ../offload-runtime/build into resources/bin
+npm run runtime   # copies ../offload-runtime/build into resources/runtime/<os>-<arch>
 npm run dev       # starts the app with hot reload
 ```
 
@@ -86,10 +86,37 @@ src/
 
 ## Releases and updates
 
-`electron-builder.yml` defines the installers: DMG and ZIP (macOS, hardened
-runtime and notarization), NSIS (Windows), and AppImage and deb (Linux).
-Updates come from `electron-updater`, which downloads in the background and
-installs on quit. Releases must be code signed.
+`electron-builder.yml` defines the installers: DMG and ZIP for macOS (hardened
+runtime, notarized), NSIS for Windows, and AppImage and deb for Linux, each for
+x64 and arm64. Updates come from `electron-updater`, which downloads in the
+background and installs on quit.
+
+The runtime bundled into installers is pinned in `package.json`
+(`elsehost.runtimeVersion`). Release builds download that runtime release for
+each platform and architecture and verify it against the release's
+`SHA256SUMS` (`npm run runtime:release`).
+
+To release:
+
+1. Release the runtime first if needed (see `BUILDING.md` in
+   offload-runtime), then set `elsehost.runtimeVersion` to it.
+2. Bump `version` in `package.json`, commit, and push a matching tag, for
+   example `git tag v0.2.0 && git push origin v0.2.0`.
+3. `.github/workflows/release.yml` builds and signs the installers on macOS,
+   Windows, and Linux and uploads them to a draft GitHub release. Review the
+   draft, then publish it.
+
+Signing is skipped, with a warning, until these repository secrets are set:
+
+| Secret | Purpose |
+| --- | --- |
+| `RUNTIME_RELEASES_TOKEN` | Read access to offload-runtime releases (required) |
+| `MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD` | Developer ID Application certificate |
+| `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization |
+| `WIN_CERTIFICATE_P12_BASE64`, `WIN_CERTIFICATE_PASSWORD` | Windows code signing certificate |
+
+Running the workflow manually builds unsigned installers as workflow artifacts
+without publishing.
 
 Copyright © 2026 RocketByte. All rights reserved. Proprietary and
 confidential.

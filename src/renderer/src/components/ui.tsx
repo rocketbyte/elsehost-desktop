@@ -6,18 +6,25 @@ import type { HostHealth, ProjectRunState, RuntimeCheck, RuntimeContainer } from
 import { formatPort } from '@shared/logic'
 import { api } from '../lib/store'
 
+/** The app mark: a location pin holding a terminal prompt (see build/icon.svg). */
 export function Logo({ size = 22 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
       <defs>
-        <linearGradient id="eh-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#4c8dff" />
-          <stop offset="1" stopColor="#1d4fd8" />
+        <linearGradient id="eh-g" x1="0.15" y1="0" x2="0.85" y2="1">
+          <stop offset="0" stopColor="#4f8cff" />
+          <stop offset="0.55" stopColor="#5b5bf0" />
+          <stop offset="1" stopColor="#7c3aed" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#eh-g)" />
-      <rect x="15" y="19" width="22" height="22" rx="6" fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth="4" />
-      <rect x="27" y="25" width="22" height="22" rx="6" fill="#fff" />
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#eh-g)" />
+      <path
+        fill="#fff"
+        d="M32 10C22.6 10 16 17 16 26c0 9 9.6 16.6 14.7 21.7a1.8 1.8 0 0 0 2.6 0C38.4 42.6 48 35 48 26c0-9-6.6-16-16-16Z"
+      />
+      <rect x="22.5" y="18.5" width="19" height="14" rx="3.5" fill="#312e81" />
+      <path d="M26.3 22.6l3.6 2.8-3.6 2.8" fill="none" stroke="#a5b4fc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M32 28.4h5.2" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
     </svg>
   )
 }

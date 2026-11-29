@@ -1,32 +1,157 @@
 #!/usr/bin/env node
-// Copies the offload runtime (CLI + agent bundle) into resources/bin so it's
-// bundled with the app. The CLI and agents must come from the same build:
-// their versions have to match exactly.
+// Puts the offload runtime (CLI + agent bundle) where the app and installers
+// expect it: resources/runtime/<os>-<arch>/, using electron-builder's names
+// (os: mac, win, linux; arch: x64, arm64). The CLI and agent bundle must come
+// from the same build, because their versions have to match exactly.
 //
-// Source, in order: $ELSEHOST_RUNTIME_DIR, then ../offload-runtime/build.
-// Release builds should point ELSEHOST_RUNTIME_DIR at the pinned, verified
-// runtime release artifacts for the target platform.
+// Usage:
+//   node scripts/fetch-runtime.mjs
+//       Copies a local runtime build for this computer, from
+//       $ELSEHOST_RUNTIME_DIR or ../offload-runtime/build.
+//
+//   node scripts/fetch-runtime.mjs --release [--os mac] [--arch arm64 ...]
+//       Downloads the release bundles for the runtime version pinned in
+//       package.json ("elsehost.runtimeVersion") from the runtime's GitHub
+//       releases and verifies them against the release's SHA256SUMS. Needs
+//       GH_TOKEN or GITHUB_TOKEN with read access to the runtime repository.
+//
+//   node scripts/fetch-runtime.mjs --bundle-dir <dir> [--os ...] [--arch ...]
+//       Same as --release, but reads bundles and SHA256SUMS from a local
+//       directory (such as offload-runtime/build/release).
 
-import { chmod, copyFile, mkdir, stat } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const source = resolve(process.env.ELSEHOST_RUNTIME_DIR ?? join(root, '..', 'offload-runtime', 'build'))
-const target = join(root, 'resources', 'bin')
-const exe = process.platform === 'win32' ? 'offload.exe' : 'offload'
+const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 
-for (const file of [exe, 'offload-agents.tar.gz']) {
+const BUILDER_OS = { darwin: 'mac', win32: 'win', linux: 'linux' }
+const GO_OS = { mac: 'darwin', win: 'windows', linux: 'linux' }
+const GO_ARCH = { x64: 'amd64', arm64: 'arm64' }
+
+const { values } = parseArgs({
+  options: {
+    release: { type: 'boolean', default: false },
+    'bundle-dir': { type: 'string' },
+    os: { type: 'string', default: BUILDER_OS[process.platform] },
+    arch: { type: 'string', multiple: true, default: [process.arch] }
+  }
+})
+
+const fail = (message) => {
+  console.error(message)
+  process.exit(1)
+}
+
+if (!GO_OS[values.os]) fail(`Unsupported --os ${values.os} (use mac, win, or linux).`)
+for (const arch of values.arch) if (!GO_ARCH[arch]) fail(`Unsupported --arch ${arch} (use x64 or arm64).`)
+
+const executable = (os) => (os === 'win' ? 'offload.exe' : 'offload')
+const targetDir = (os, arch) => join(root, 'resources', 'runtime', `${os}-${arch}`)
+
+async function exists(path) {
+  return stat(path).then(
+    () => true,
+    () => false
+  )
+}
+
+async function install(os, arch, cli, agents) {
+  const target = targetDir(os, arch)
+  await rm(target, { recursive: true, force: true })
+  await mkdir(target, { recursive: true })
+  await copyFile(cli, join(target, executable(os)))
+  await copyFile(agents, join(target, 'offload-agents.tar.gz'))
+  if (os !== 'win') await chmod(join(target, executable(os)), 0o755)
+  console.log(`Runtime for ${os}-${arch} installed in ${target}`)
+}
+
+// ---------------------------------------------------------------------------
+// Local development build
+// ---------------------------------------------------------------------------
+
+async function fromLocalBuild() {
+  const source = resolve(process.env.ELSEHOST_RUNTIME_DIR ?? join(root, '..', 'offload-runtime', 'build'))
+  const os = BUILDER_OS[process.platform]
+  const cli = join(source, executable(os))
+  const agents = join(source, 'offload-agents.tar.gz')
+  for (const file of [cli, agents]) {
+    if (!(await exists(file))) {
+      fail(
+        `Missing ${file}.\nBuild the runtime first (go run scripts/build.go in offload-runtime) or set ELSEHOST_RUNTIME_DIR.`
+      )
+    }
+  }
+  await install(os, process.arch, cli, agents)
+}
+
+// ---------------------------------------------------------------------------
+// Release bundles
+// ---------------------------------------------------------------------------
+
+const version = pkg.elsehost?.runtimeVersion
+const repository = pkg.elsehost?.runtimeRepository ?? 'rocketbyte/offload-runtime'
+const bundleName = (os, arch) => `offload_${GO_OS[os]}_${GO_ARCH[arch]}_v${version}.tar.gz`
+
+function parseChecksums(text) {
+  const sums = new Map()
+  for (const line of text.split('\n')) {
+    const match = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(line.trim())
+    if (match) sums.set(match[2], match[1])
+  }
+  return sums
+}
+
+async function githubAsset(name) {
+  const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN
+  if (!token) fail('Set GH_TOKEN or GITHUB_TOKEN to download runtime releases.')
+  const headers = { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' }
+  const release = await fetch(`https://api.github.com/repos/${repository}/releases/tags/v${version}`, {
+    headers: { ...headers, accept: 'application/vnd.github+json' }
+  })
+  if (!release.ok) fail(`Runtime release v${version} not found in ${repository} (HTTP ${release.status}).`)
+  const asset = (await release.json()).assets.find((a) => a.name === name)
+  if (!asset) fail(`Release v${version} has no asset named ${name}.`)
+  const download = await fetch(asset.url, { headers: { ...headers, accept: 'application/octet-stream' } })
+  if (!download.ok) fail(`Unable to download ${name} (HTTP ${download.status}).`)
+  return Buffer.from(await download.arrayBuffer())
+}
+
+async function fromBundles(readAsset) {
+  if (!version) fail('Set "elsehost.runtimeVersion" in package.json.')
+  const sums = parseChecksums((await readAsset('SHA256SUMS')).toString('utf8'))
+  const work = await mkdtemp(join(tmpdir(), 'elsehost-runtime-'))
   try {
-    await stat(join(source, file))
-  } catch {
-    console.error(`Missing ${join(source, file)}.\nBuild the runtime first (go run scripts/build.go in offload-runtime) or set ELSEHOST_RUNTIME_DIR.`)
-    process.exit(1)
+    for (const arch of values.arch) {
+      const name = bundleName(values.os, arch)
+      const data = await readAsset(name)
+      const expected = sums.get(name)
+      if (!expected) fail(`SHA256SUMS has no entry for ${name}.`)
+      const actual = createHash('sha256').update(data).digest('hex')
+      if (actual !== expected) fail(`Checksum mismatch for ${name}: expected ${expected}, got ${actual}.`)
+
+      const archive = join(work, name)
+      const extracted = join(work, `${values.os}-${arch}`)
+      await writeFile(archive, data)
+      await mkdir(extracted)
+      execFileSync('tar', ['-xzf', archive, '-C', extracted], { stdio: 'inherit' })
+      await install(values.os, arch, join(extracted, executable(values.os)), join(extracted, 'offload-agents.tar.gz'))
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true })
   }
 }
 
-await mkdir(target, { recursive: true })
-await copyFile(join(source, exe), join(target, exe))
-await copyFile(join(source, 'offload-agents.tar.gz'), join(target, 'offload-agents.tar.gz'))
-if (process.platform !== 'win32') await chmod(join(target, exe), 0o755)
-console.log(`Runtime copied from ${source} to ${target}`)
+if (values['bundle-dir']) {
+  const dir = resolve(values['bundle-dir'])
+  await fromBundles((name) => readFile(join(dir, name)))
+} else if (values.release) {
+  await fromBundles(githubAsset)
+} else {
+  await fromLocalBuild()
+}
