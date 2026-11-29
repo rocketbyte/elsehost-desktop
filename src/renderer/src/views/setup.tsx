@@ -35,6 +35,7 @@ import {
 import { api, cleanError, toast } from '../lib/store'
 import { Banner, Spinner } from '../components/ui'
 import { ConfigureDialog, useClaudeCheck } from './configure'
+import { RunControlsProvider, RunHeader, RunToggle, useRunControls } from './selection'
 
 interface SetupCardProps {
   /** The project folder. */
@@ -56,6 +57,7 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
   const [confirmEject, setConfirmEject] = useState(false)
   const [configuring, setConfiguring] = useState(false)
   const claude = useClaudeCheck()
+  const controls = useRunControls(path, plan, Boolean(running))
   const state = manifestState(plan)
   if (state === 'unsupported') return null
   const canConfigure = state !== 'session' && Boolean(claude?.available && claude.claude)
@@ -180,12 +182,13 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
       </div>
 
       {manifest && manifest.services.length > 0 && (
-        <>
+        <RunControlsProvider value={controls}>
           <div className="setup-section">Services</div>
+          {controls && <RunHeader controls={controls} />}
           {orderedServices(manifest).map((service) => (
             <ServiceRow key={service.name} service={service} plan={plan} />
           ))}
-        </>
+        </RunControlsProvider>
       )}
       {manifest?.compose && (
         <div className="setup-row">
@@ -234,6 +237,7 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
     <div className={`setup-row ${service.enabled ? '' : 'off'}`}>
       <div className="setup-main">
         <div className="setup-title">
+          {!service.processes?.length && service.enabled && <RunToggle name={service.name} />}
           {service.name}
           <span className="tag">{MODE_TITLES[service.mode]}</span>
           {app && <span className="tag accent">{describeStack(app)}</span>}
@@ -245,6 +249,7 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
           <div className="setup-processes">
             {service.processes.map((process) => (
               <div key={process.name} className="setup-process">
+                {service.enabled && <RunToggle name={process.name} />}
                 <span className="setup-process-name">{process.name}</span>
                 <code className="setup-run">{process.command}</code>
               </div>

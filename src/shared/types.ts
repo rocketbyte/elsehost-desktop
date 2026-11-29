@@ -215,6 +215,39 @@ export interface RuntimePlan {
   running: boolean
   projectFile?: string
   report?: RuntimeReport
+  /** What runs on this computer, and in which environment (runtime with app selection). */
+  selection?: RuntimeSelection
+}
+
+/** A developer's choice of what runs, kept per computer by the runtime. */
+export interface RuntimeSelection {
+  /** The chosen names, or null for everything. */
+  only: string[] | null
+  environment?: string
+  /** The environments to choose from, the default first. */
+  environments: string[]
+  /** What can be chosen: services, and the processes of sandboxes. */
+  names: string[]
+  /** The names that run. */
+  chosen: string[]
+  /** The services that start, with what they depend on. */
+  starts: string[]
+}
+
+/** How a service or an app in a sandbox is doing (`offload status --json`). */
+export interface RuntimeAppState {
+  name: string
+  kind: 'service' | 'process'
+  /** The sandbox that runs a process. */
+  service?: string
+  state: 'running' | 'starting' | 'stopped' | 'exited' | 'unknown' | (string & {})
+  selected: boolean
+}
+
+export interface RuntimeStatus {
+  running: boolean
+  environment?: string
+  items: RuntimeAppState[]
 }
 
 // ---------------------------------------------------------------------------
@@ -403,6 +436,12 @@ export interface ElsehostApi {
     openManifest(path: string): Promise<void>
     /** Turns offload.yml's services into compose.yaml. */
     eject(path: string): Promise<string>
+    /** Chooses what runs on this computer (null for everything), and the environment. */
+    select(path: string, choice: { only?: string[] | null; environment?: string }): Promise<RuntimeSelection>
+    /** What runs, app by app. */
+    status(path: string): Promise<RuntimeStatus>
+    /** Starts or stops a service or an app of the running project. */
+    control(path: string, name: string, start: boolean): Promise<void>
   }
 
   /** Proposing offload.yml with the developer's own Claude Code, read-only. */
@@ -462,6 +501,9 @@ export const Channels = {
   projectsCreateManifest: 'projects:create-manifest',
   projectsOpenManifest: 'projects:open-manifest',
   projectsEject: 'projects:eject',
+  projectsSelect: 'projects:select',
+  projectsStatus: 'projects:status',
+  projectsControl: 'projects:control',
   logsFollow: 'logs:follow',
   logsStop: 'logs:stop',
   logsActivity: 'logs:activity',
