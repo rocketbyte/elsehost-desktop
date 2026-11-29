@@ -24,7 +24,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -126,6 +126,34 @@ async function githubAsset(name) {
   return Buffer.from(await download.arrayBuffer())
 }
 
+/** Runs tar in a directory. */
+function tar(cwd, args) {
+  // COPYFILE_DISABLE keeps macOS tar from adding AppleDouble (._*) entries.
+  execFileSync('tar', args, { cwd, stdio: 'inherit', env: { ...process.env, COPYFILE_DISABLE: '1' } })
+}
+
+/**
+ * Release bundles carry agents for every platform the runtime supports (over
+ * 100 MB). Installers only need agents for the servers people actually run
+ * projects on, listed in package.json ("elsehost.agentPlatforms"). A missing
+ * agent only matters if someone connects to a server of that platform, and
+ * the runtime reports that clearly.
+ */
+async function slimAgents(work, folder) {
+  const bundle = join(work, folder, 'offload-agents.tar.gz')
+  const keep = pkg.elsehost?.agentPlatforms
+  if (!Array.isArray(keep) || keep.length === 0) return bundle
+  const unpacked = `${folder}-agents`
+  await mkdir(join(work, unpacked))
+  tar(work, ['-xzf', join(folder, 'offload-agents.tar.gz'), '-C', unpacked])
+  const available = new Set(await readdir(join(work, unpacked)))
+  const missing = keep.filter((name) => !available.has(name))
+  if (missing.length) fail(`The runtime release has no agents for: ${missing.join(', ')}.`)
+  const slim = `${folder}-agents.tar.gz`
+  tar(join(work, unpacked), ['-czf', join('..', slim), ...keep])
+  return join(work, slim)
+}
+
 async function fromBundles(readAsset) {
   if (!version) fail('Set "elsehost.runtimeVersion" in package.json.')
   const sums = parseChecksums((await readAsset('SHA256SUMS')).toString('utf8'))
@@ -139,12 +167,14 @@ async function fromBundles(readAsset) {
       const actual = createHash('sha256').update(data).digest('hex')
       if (actual !== expected) fail(`Checksum mismatch for ${name}: expected ${expected}, got ${actual}.`)
 
-      const archive = join(work, name)
-      const extracted = join(work, `${values.os}-${arch}`)
-      await writeFile(archive, data)
+      const folder = `${values.os}-${arch}`
+      const extracted = join(work, folder)
+      await writeFile(join(work, name), data)
       await mkdir(extracted)
-      execFileSync('tar', ['-xzf', archive, '-C', extracted], { stdio: 'inherit' })
-      await install(values.os, arch, join(extracted, executable(values.os)), join(extracted, 'offload-agents.tar.gz'))
+      // Relative paths: GNU tar on Windows treats "C:\..." as a remote host.
+      tar(work, ['-xzf', name, '-C', folder])
+      const agents = await slimAgents(work, folder)
+      await install(values.os, arch, join(extracted, executable(values.os)), agents)
     }
   } finally {
     await rm(work, { recursive: true, force: true })

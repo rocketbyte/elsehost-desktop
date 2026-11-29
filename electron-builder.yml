@@ -68,6 +68,8 @@ linux:
       arch: [x64, arm64]
 appImage:
   artifactName: Elsehost-${version}-${arch}.AppImage
+deb:
+  artifactName: Elsehost-${version}-${arch}.deb
 
 # Installers and update metadata are published to a public, binaries-only
 # repository so installed apps can check for updates without credentials.

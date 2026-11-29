@@ -38,8 +38,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Create the draft release once, up front. Otherwise the parallel platform
+  # builds race to create it and each ends up with its own draft.
+  draft:
+    name: Create draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create the draft if it doesn't exist
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_PUBLISH_TOKEN }}
+        run: |
+          repo=rocketbyte/elsehost-releases
+          if gh api "repos/${repo}/releases" --jq '.[].tag_name' | grep -qx "${GITHUB_REF_NAME}"; then
+            echo "A release for ${GITHUB_REF_NAME} already exists."
+          else
+            gh release create "${GITHUB_REF_NAME}" --repo "${repo}" --draft \
+              --title "${GITHUB_REF_NAME#v}" --notes "Release notes coming soon."
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: draft
+    # Run after the draft exists, or without it for manual (unpublished) runs.
+    if: ${{ always() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
