@@ -18,6 +18,8 @@ export interface RunControls {
   chosen(name: string): boolean
   /** A running project's state for an app, when known. */
   stateOf(name: string): string | undefined
+  /** Why the running project's apps can't start, when an install failed. */
+  problems: { service: string; problem: string }[]
   /** Whether an app is being started or stopped. */
   busy(name: string): boolean
   toggle(name: string): void
@@ -68,11 +70,18 @@ export function useRunControls(path: string, plan: RuntimePlan, running: boolean
   const stateOf = (name: string): string | undefined => status?.items.find((item) => item.name === name)?.state
   const chosen = (name: string): boolean => selection.chosen.includes(name)
 
+  const problems: { service: string; problem: string }[] = []
+  for (const item of status?.items ?? []) {
+    const service = item.service ?? item.name
+    if (item.problem && !problems.some((entry) => entry.service === service)) problems.push({ service, problem: item.problem })
+  }
+
   return {
     selection,
     running,
     chosen,
     stateOf,
+    problems,
     busy: (name) => pending.has(name),
     toggle: (name) => {
       if (!running) {
@@ -107,7 +116,16 @@ export function RunHeader({ controls }: { controls: RunControls }) {
   const { selection, running } = controls
   const count = selection.chosen.length
   return (
-    <div className="run-header">
+    <>
+      {running &&
+        controls.problems.map(({ service, problem }) => (
+          <div key={service} className="run-problem" role="alert">
+            <strong>{service}’s install failed, so its apps can’t start.</strong> It retries on its own: fix the cause (such as a registry login),
+            and it starts. It ended with:
+            <pre>{problem}</pre>
+          </div>
+        ))}
+      <div className="run-header">
       <span className="text-2">
         {running ? 'Turn apps on and off while it runs.' : count === selection.names.length ? 'Everything runs.' : `${count} of ${selection.names.length} run on this computer.`}
       </span>
@@ -134,11 +152,12 @@ export function RunHeader({ controls }: { controls: RunControls }) {
           </select>
         </label>
       )}
-    </div>
+      </div>
+    </>
   )
 }
 
-const STATE_TITLES: Record<string, string> = { running: 'Running', starting: 'Starting', stopped: 'Stopped', exited: 'Exited' }
+const STATE_TITLES: Record<string, string> = { running: 'Running', starting: 'Starting', stopped: 'Stopped', exited: 'Exited', failed: 'Install failed' }
 
 /** A checkbox before a project starts; an on/off switch with its state while it runs. */
 export function RunToggle({ name }: { name: string }) {

@@ -215,6 +215,8 @@ export interface RuntimePlan {
   running: boolean
   projectFile?: string
   report?: RuntimeReport
+  /** Private registries whose logins (from the developer's npm configuration) go to the host for installs. */
+  registryLogins?: string[]
   /** What runs on this computer, and in which environment (runtime with app selection). */
   selection?: RuntimeSelection
 }
@@ -240,8 +242,10 @@ export interface RuntimeAppState {
   kind: 'service' | 'process'
   /** The sandbox that runs a process. */
   service?: string
-  state: 'running' | 'starting' | 'stopped' | 'exited' | 'unknown' | (string & {})
+  state: 'running' | 'starting' | 'stopped' | 'exited' | 'failed' | 'unknown' | (string & {})
   selected: boolean
+  /** Why it can't start: the end of a failed install's output. */
+  problem?: string
 }
 
 export interface RuntimeStatus {
