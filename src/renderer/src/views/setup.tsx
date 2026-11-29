@@ -17,8 +17,7 @@ import {
   RotateCw,
   Server,
   Sparkles,
-  TriangleAlert
-} from 'lucide-react'
+  TriangleAlert, KeyRound } from 'lucide-react'
 import type { RuntimeHook, RuntimePlan, RuntimeService, RuntimeStep } from '@shared/types'
 import {
   MODE_TITLES,
@@ -185,6 +184,12 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
         <RunControlsProvider value={controls}>
           <div className="setup-section">Services</div>
           {controls && <RunHeader controls={controls} />}
+          {plan.registryLogins?.length ? (
+            <div className="run-note">
+              <KeyRound size={12} /> Your login for {plan.registryLogins.join(', ')} (from your npm configuration) goes to the host for installs only, in a file
+              only you can read. It’s removed when the project stops.
+            </div>
+          ) : null}
           {orderedServices(manifest).map((service) => (
             <ServiceRow key={service.name} service={service} plan={plan} />
           ))}
