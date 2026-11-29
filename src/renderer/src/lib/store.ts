@@ -1,0 +1,142 @@
+// Renderer state: a single external store fed by main-process push events.
+// Components subscribe with narrow selectors via useSyncExternalStore, so a
+// host stats update re-renders only the components that read it.
+
+import { useSyncExternalStore } from 'react'
+import type { AppState, HostStatus, LogLine, ProjectStatus } from '@shared/types'
+
+export type Route =
+  | { view: 'projects' }
+  | { view: 'project'; id: string }
+  | { view: 'hosts' }
+  | { view: 'host'; id: string }
+  | { view: 'containers' }
+  | { view: 'settings' }
+
+export interface Toast {
+  id: number
+  kind: 'success' | 'error' | 'info'
+  title: string
+  message?: string
+}
+
+export type Dialog = { kind: 'add-host' } | { kind: 'add-project'; hostId?: string } | null
+
+export interface UiState {
+  app: AppState
+  hosts: Record<string, HostStatus>
+  projects: Record<string, ProjectStatus>
+  logs: Record<string, LogLine[]>
+  route: Route
+  query: string
+  dialog: Dialog
+  toasts: Toast[]
+}
+
+const MAX_LOG_LINES = 3000
+
+let state: UiState
+const listeners = new Set<() => void>()
+
+function set(update: (current: UiState) => Partial<UiState>): void {
+  state = { ...state, ...update(state) }
+  for (const listener of listeners) listener()
+}
+
+export function getState(): UiState {
+  return state
+}
+
+export function useStore<T>(selector: (state: UiState) => T): T {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => selector(state)
+  )
+}
+
+export const api = window.elsehost
+
+export async function initStore(): Promise<void> {
+  const [app, live] = await Promise.all([api.getState(), api.getLive()])
+  state = {
+    app,
+    hosts: Object.fromEntries(live.hosts.map((h) => [h.hostId, h])),
+    projects: Object.fromEntries(live.projects.map((p) => [p.projectId, p])),
+    logs: {},
+    route: { view: app.projects.length || !app.hosts.length ? 'projects' : 'hosts' },
+    query: '',
+    dialog: null,
+    toasts: []
+  }
+  api.onState((next) => set(() => ({ app: next })))
+  api.onHostStatus((status) => set((s) => ({ hosts: { ...s.hosts, [status.hostId]: status } })))
+  api.onProjectStatus((status) => set((s) => ({ projects: { ...s.projects, [status.projectId]: status } })))
+  api.onLog((lines) =>
+    set((s) => {
+      const logs = { ...s.logs }
+      const copied = new Set<string>()
+      for (const line of lines) {
+        if (!copied.has(line.source)) {
+          logs[line.source] = [...(s.logs[line.source] ?? [])]
+          copied.add(line.source)
+        }
+        logs[line.source]!.push(line)
+      }
+      for (const source of copied) {
+        const list = logs[source]!
+        if (list.length > MAX_LOG_LINES) logs[source] = list.slice(-MAX_LOG_LINES)
+      }
+      return { logs }
+    })
+  )
+}
+
+export function seedLogs(source: string, lines: LogLine[]): void {
+  set((s) => (s.logs[source]?.length ? {} : { logs: { ...s.logs, [source]: lines } }))
+}
+
+export function clearLogs(source: string): void {
+  set((s) => ({ logs: { ...s.logs, [source]: [] } }))
+}
+
+export function navigate(route: Route): void {
+  set(() => ({ route, query: '' }))
+}
+
+export function setQuery(query: string): void {
+  set(() => ({ query }))
+}
+
+export function openDialog(dialog: Dialog): void {
+  set(() => ({ dialog }))
+}
+
+let toastId = 0
+export function toast(kind: Toast['kind'], title: string, message?: string): void {
+  const id = ++toastId
+  set((s) => ({ toasts: [...s.toasts, { id, kind, title, message }] }))
+  setTimeout(() => dismissToast(id), kind === 'error' ? 8000 : 4000)
+}
+
+export function dismissToast(id: number): void {
+  set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
+}
+
+/** Runs an action, turning failures into an error toast. */
+export async function attempt<T>(title: string, action: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await action()
+  } catch (error) {
+    toast('error', title, cleanError(error))
+    return undefined
+  }
+}
+
+/** Strips Electron's "Error invoking remote method" prefix. */
+export function cleanError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').replace(/^ZodError: /, '')
+}

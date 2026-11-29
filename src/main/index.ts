@@ -1,0 +1,82 @@
+// Elsehost main process entry point.
+
+import { app, BrowserWindow, nativeTheme } from 'electron'
+import { Channels } from '@shared/types'
+import { registerIpc } from './ipc'
+import { Live } from './live'
+import { setRuntimeOverride } from './runtime'
+import { hardenSessions, registerAppProtocol, registerSchemes } from './security'
+import { Store } from './store'
+import { startAutoUpdates } from './updater'
+import { createMainWindow } from './window'
+
+app.setName('Elsehost')
+if (process.platform === 'win32') app.setAppUserModelId('com.rocketbyte.elsehost')
+
+// One instance only: a second launch focuses the existing window.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  registerSchemes()
+  void main()
+}
+
+async function main(): Promise<void> {
+  await app.whenReady()
+  hardenSessions()
+  registerAppProtocol()
+
+  const store = new Store()
+  await store.load()
+  nativeTheme.themeSource = store.get().settings.theme
+  setRuntimeOverride(store.get().settings.runtimePath)
+
+  let window: BrowserWindow | undefined
+  const send = (channel: string, payload: unknown): void => {
+    if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
+  }
+
+  const live = new Live(store, {
+    hostStatus: (status) => send(Channels.hostStatus, status),
+    projectStatus: (status) => send(Channels.projectStatus, status),
+    logs: (lines) => send(Channels.log, lines)
+  })
+  store.subscribe((state) => send(Channels.stateChanged, state))
+  registerIpc(store, live)
+
+  const open = (): void => {
+    window = createMainWindow((visible) => live.setVisible(visible))
+    window.on('closed', () => {
+      window = undefined
+      live.setVisible(false)
+    })
+  }
+  open()
+  live.start()
+  startAutoUpdates()
+
+  app.on('second-instance', () => {
+    if (!window) return open()
+    if (window.isMinimized()) window.restore()
+    window.focus()
+  })
+  app.on('activate', () => {
+    if (!window) open()
+  })
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+
+  // Flush state before quitting. Running projects keep running: their sync
+  // and forwarding sessions belong to the runtime's background daemon.
+  let flushed = false
+  app.on('before-quit', (event) => {
+    if (flushed) return
+    event.preventDefault()
+    live.stop()
+    void store.flush().finally(() => {
+      flushed = true
+      app.quit()
+    })
+  })
+}

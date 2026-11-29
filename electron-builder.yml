@@ -1,0 +1,77 @@
+# Installer and update configuration. See https://www.electron.build
+appId: com.rocketbyte.elsehost
+productName: Elsehost
+copyright: Copyright © 2026 RocketByte
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - "!**/*.map"
+# The runtime ships next to the app, outside the asar archive, so it can be
+# executed. The CLI and agent bundle versions must match exactly.
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter: ["**/*"]
+asar: true
+# Electron fuses: disable features an attacker could use to run arbitrary
+# code with the app's identity, and verify the asar archive at startup.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip # Required by the auto-updater.
+      arch: [arm64, x64]
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Notarization runs when APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
+  # APPLE_TEAM_ID (or an API key) are set in the environment.
+  notarize: true
+dmg:
+  artifactName: Elsehost-${version}-${arch}.dmg
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  # Sign with Azure Trusted Signing or a certificate via CSC_LINK in CI.
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Elsehost-Setup-${version}-${arch}.exe
+  deleteAppDataOnUninstall: false
+
+linux:
+  category: Development
+  maintainer: RocketByte
+  synopsis: Run Docker projects on another machine, use them on localhost
+  target:
+    - target: AppImage
+      arch: [x64, arm64]
+    - target: deb
+      arch: [x64, arm64]
+appImage:
+  artifactName: Elsehost-${version}-${arch}.AppImage
+
+# Updates are served from private GitHub Releases for now. Switch to a
+# generic HTTPS provider (your own update server) before public launch.
+publish:
+  provider: github
+  owner: rocketbyte
+  repo: elsehost-desktop
+  private: true
+  releaseType: draft

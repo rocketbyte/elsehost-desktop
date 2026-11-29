@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#6d28d9"/>
+    </linearGradient>
+  </defs>
+  <rect x="80" y="80" width="864" height="864" rx="200" fill="url(#bg)"/>
+  <!-- Local machine -->
+  <rect x="220" y="300" width="250" height="180" rx="28" fill="none" stroke="#fff" stroke-width="40"/>
+  <path d="M290 560h110" stroke="#fff" stroke-width="40" stroke-linecap="round"/>
+  <!-- Remote machine -->
+  <rect x="554" y="430" width="250" height="300" rx="36" fill="#fff"/>
+  <circle cx="610" cy="500" r="20" fill="#5b4ee0"/>
+  <circle cx="610" cy="580" r="20" fill="#5b4ee0"/>
+  <path d="M660 500h90M660 580h90" stroke="#5b4ee0" stroke-width="28" stroke-linecap="round"/>
+  <!-- Link -->
+  <path d="M470 390 C 560 390, 600 360, 640 430" fill="none" stroke="#fff" stroke-width="32" stroke-linecap="round" stroke-dasharray="2 54"/>
+</svg>

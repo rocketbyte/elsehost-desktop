@@ -1,0 +1,95 @@
+# Elsehost Desktop
+
+> It's like localhost, just somewhere else.
+
+Elsehost runs your Docker Compose projects on another machine (a home server,
+a VPS, a spare PC) while you keep editing locally. Code syncs both ways and
+the project's ports open on `localhost`.
+
+This repository is the desktop app for macOS, Windows, and Linux. It drives
+the Elsehost runtime (`offload`, from `rocketbyte/offload-runtime`), which is
+bundled with the app.
+
+## Features
+
+- **Projects**: add a folder with a Compose file, pick a host, and start or
+  stop it. See its status, forwarded `localhost` links, containers, and logs.
+- **Hosts**: save the servers you run on (from `~/.ssh/config` or
+  `user@host`). Each host shows connection health and latency, OS, CPU,
+  memory, disk, GPUs, uptime, and every container with its ports and live
+  usage.
+- **Status bar**: the selected host's health and live CPU, RAM, disk, and
+  container counts, always visible.
+- **Containers**: every container across all hosts, searchable, with streamed
+  logs.
+
+## Development
+
+Requirements: Node.js 22+ and a runtime build (CLI + agent bundle).
+
+```sh
+npm install
+npm run runtime   # copies ../offload-runtime/build into resources/bin
+npm run dev       # starts the app with hot reload
+```
+
+Set `ELSEHOST_RUNTIME_DIR` to use runtime binaries from somewhere else. The CLI
+and agent bundle must come from the same build: their versions must match
+exactly.
+
+| Command             | Purpose                                        |
+| ------------------- | ---------------------------------------------- |
+| `npm run typecheck` | Type-check the main, preload, and renderer code |
+| `npm test`          | Unit tests for shared logic and parsing         |
+| `npm run build`     | Type-check and bundle into `out/`               |
+| `npm run dist:mac`  | Build installers (also `dist:win`, `dist:linux`) |
+
+## Architecture
+
+```
+src/
+  main/       Electron main process: window, IPC, state, runtime, polling
+  preload/    The only bridge to the renderer (window.elsehost)
+  renderer/   React UI
+  shared/     Types and pure helpers used by all three
+```
+
+- **Runtime contract.** The app reads the runtime's JSON output
+  (`offload inspect --json`, `offload doctor --json`,
+  `offload up --dry-run --json`). The types in `src/shared/types.ts` mirror
+  it. The runtime only adds fields to that format, never renames or removes
+  them.
+- **State.** Saved hosts, projects, and settings live in `state.json` in the
+  per-user app data directory. Writes are debounced and atomic, the file is
+  validated with zod on load, and it's versioned for migrations. A corrupt
+  file is moved aside, not deleted. No secrets are stored: SSH keys stay with
+  `ssh`.
+- **Live status.** Hosts are inspected in one SSH round trip per poll. Polling
+  pauses while the window is hidden, never overlaps, and backs off for offline
+  hosts. Log lines are batched before they reach the renderer.
+- **Running projects keep running** when the app quits. Their sync and
+  forwarding sessions belong to the runtime's background daemon.
+
+## Security
+
+- The renderer is sandboxed with `contextIsolation`, no Node integration, and
+  a strict Content Security Policy. It's served from a custom `app://` scheme,
+  not `file://`.
+- Every IPC handler checks the sender's origin and validates its arguments.
+- Navigation, new windows, webviews, and permission requests are denied.
+  External links open in the browser, and only for `http(s)` URLs.
+- Processes are started with argument arrays, never a shell. SSH targets and
+  container names are validated so they can't be read as options.
+- Packaged builds turn on Electron fuses: no `ELECTRON_RUN_AS_NODE`,
+  `NODE_OPTIONS`, or inspector flags, and asar integrity validation.
+- DevTools are disabled in packaged builds.
+
+## Releases and updates
+
+`electron-builder.yml` defines the installers: DMG and ZIP (macOS, hardened
+runtime and notarization), NSIS (Windows), and AppImage and deb (Linux).
+Updates come from `electron-updater`, which downloads in the background and
+installs on quit. Releases must be code signed.
+
+Copyright © 2026 RocketByte. All rights reserved. Proprietary and
+confidential.

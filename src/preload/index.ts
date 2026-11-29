@@ -1,0 +1,53 @@
+// The only bridge between the renderer and the main process. It exposes a
+// small, typed API; the renderer never gets ipcRenderer or Node APIs.
+
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { Channels, type ElsehostApi, type LogLine } from '../shared/types'
+
+const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args)
+
+function subscribe<T>(channel: string, callback: (value: T) => void): () => void {
+  const listener = (_event: IpcRendererEvent, value: T): void => callback(value)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
+const api: ElsehostApi = {
+  platform: process.platform,
+  getState: () => invoke(Channels.getState),
+  getLive: () => invoke(Channels.getLive),
+  getRuntimeInfo: () => invoke(Channels.getRuntimeInfo),
+  getAppVersion: () => invoke(Channels.getAppVersion),
+  hosts: {
+    sshConfigHosts: () => invoke(Channels.hostsSshConfig),
+    check: (target) => invoke(Channels.hostsCheck, target),
+    add: (input) => invoke(Channels.hostsAdd, input),
+    rename: (id, name) => invoke(Channels.hostsRename, id, name),
+    remove: (id) => invoke(Channels.hostsRemove, id),
+    refresh: (id) => invoke(Channels.hostsRefresh, id)
+  },
+  projects: {
+    chooseFolder: () => invoke(Channels.projectsChooseFolder),
+    preview: (path, hostId) => invoke(Channels.projectsPreview, path, hostId),
+    add: (input) => invoke(Channels.projectsAdd, input),
+    remove: (id) => invoke(Channels.projectsRemove, id),
+    start: (id) => invoke(Channels.projectsStart, id),
+    stop: (id) => invoke(Channels.projectsStop, id),
+    revealFolder: (id) => invoke(Channels.projectsReveal, id)
+  },
+  logs: {
+    followContainer: (hostId, name) => invoke(Channels.logsFollow, hostId, name),
+    stopFollowing: (source) => invoke(Channels.logsStop, source),
+    activity: (projectId) => invoke(Channels.logsActivity, projectId)
+  },
+  settings: {
+    update: (patch) => invoke(Channels.settingsUpdate, patch)
+  },
+  openUrl: (url) => invoke(Channels.openUrl, url),
+  onState: (callback) => subscribe(Channels.stateChanged, callback),
+  onHostStatus: (callback) => subscribe(Channels.hostStatus, callback),
+  onProjectStatus: (callback) => subscribe(Channels.projectStatus, callback),
+  onLog: (callback) => subscribe<LogLine[]>(Channels.log, callback)
+}
+
+contextBridge.exposeInMainWorld('elsehost', api)
