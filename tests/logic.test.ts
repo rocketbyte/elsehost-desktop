@@ -92,3 +92,55 @@ test('app page URLs are recognized for custom schemes and dev servers', () => {
   assert.ok(!isAppPageUrl('http://localhost:5174/', 'app', 'elsehost', 'http://localhost:5173'))
   assert.ok(!isAppPageUrl('app://elsehost/index.html', 'app', 'elsehost', 'http://localhost:5173'))
 })
+
+// ---------------------------------------------------------------------------
+// Setup edits
+
+import { describeStack, disabledApps, hasEdits, mergeConfig, noEdits } from '../src/shared/setup.ts'
+import type { RuntimeDetection } from '../src/shared/types.ts'
+
+const detection: RuntimeDetection = {
+  apps: [
+    { name: 'web', path: 'apps/web', language: 'node', framework: 'next', version: '22', workingDir: '.', command: 'pnpm dev', port: 3000, confidence: 'high', reasons: [] },
+    { name: 'api', path: 'apps/api', language: 'node', workingDir: 'apps/api', command: 'pnpm start', port: 3000, confidence: 'low', reasons: [] }
+  ],
+  services: [{ name: 'postgres', kind: 'postgres', reason: 'api uses "pg"', envVars: ['DATABASE_URL'] }],
+  steps: [],
+  notes: [],
+  ports: { web: 3000, api: 3001 },
+  config: { version: 1, apps: { docs: { enabled: false }, web: { env: { A: '1' } } }, ignore: ['/tmp'] }
+}
+
+test('mergeConfig writes only what differs and keeps existing settings', () => {
+  const edits = noEdits()
+  assert.equal(hasEdits(edits), false)
+  edits.apps.web = { command: 'pnpm dev', port: 3000, localPort: 3000 }
+  edits.apps.api = { command: ' pnpm run dev ', port: 4000, localPort: 4100 }
+  edits.apps.docs = { enabled: true }
+  edits.services.postgres = { localPort: 15432 }
+  assert.equal(hasEdits(edits), true)
+  assert.deepEqual(mergeConfig(detection, edits), {
+    version: 1,
+    apps: { web: { env: { A: '1' } }, api: { command: 'pnpm run dev', port: 4000, localPort: 4100 } },
+    services: { postgres: { localPort: 15432 } },
+    ignore: ['/tmp']
+  })
+  // The input isn't modified.
+  assert.deepEqual(detection.config?.apps?.docs, { enabled: false })
+})
+
+test('mergeConfig turns apps and services off and on', () => {
+  const edits = noEdits()
+  edits.apps.web = { enabled: false }
+  edits.services.postgres = { enabled: false, localPort: null }
+  const config = mergeConfig(detection, edits)
+  assert.deepEqual(config.apps?.web, { enabled: false, env: { A: '1' } })
+  assert.deepEqual(config.services, { postgres: { enabled: false } })
+  assert.deepEqual(disabledApps(detection), ['docs'])
+})
+
+test('describeStack', () => {
+  assert.equal(describeStack({ language: 'node', framework: 'next', version: '22' }), 'Next.js · Node.js 22')
+  assert.equal(describeStack({ language: 'python', version: '3.13' }), 'Python 3.13')
+  assert.equal(describeStack({ language: 'node', framework: 'node' }), 'Node.js')
+})

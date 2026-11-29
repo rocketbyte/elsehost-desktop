@@ -19,6 +19,7 @@ import { formatBytes, formatPercent, formatRelative } from '@shared/format'
 import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '../lib/store'
 import { LogViewer } from '../components/shell'
 import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, StatePill, Tabs } from '../components/ui'
+import { SetupCard } from './setup'
 
 /** Containers for a project plus the remote-port → localhost-port map. */
 function useProjectRuntime(project: Project | undefined, status: ProjectStatus | undefined) {
@@ -161,7 +162,7 @@ export function ProjectsView() {
       <div className="page-header">
         <div className="grow">
           <h1>Projects</h1>
-          <p>Docker Compose projects that run on your hosts and open on localhost.</p>
+          <p>Your projects run on your hosts and open on localhost.</p>
         </div>
         <div className="buttons">
           <button className="btn primary" onClick={() => openDialog({ kind: 'add-project' })}>
@@ -194,7 +195,7 @@ export function ProjectsView() {
                 </button>
               }
             >
-              Pick a folder with a compose.yaml. Elsehost syncs it to a host, runs it there, and forwards its ports to localhost.
+              Pick any project folder: Compose projects, monorepos, or plain Node.js, Python, Go, Ruby, and Rust apps. Elsehost runs it on a host and forwards its ports to localhost.
             </EmptyState>
           )}
         </div>
@@ -395,6 +396,11 @@ export function ProjectDetail({ id }: { id: string }) {
       {tab === 'logs' && <LogViewer source={`project:${project.id}`} tall placeholder="Start or stop the project to see its output here." />}
       {tab === 'config' && (
         <div className="grid cols-2">
+          {plan && (
+            <div style={{ gridColumn: '1 / -1' }}>
+              <SetupCard path={project.path} plan={plan} running={state === 'running'} onChanged={() => undefined} />
+            </div>
+          )}
           <div className="card">
             <div className="card-header">
               <FileCode2 size={15} />
@@ -405,7 +411,9 @@ export function ProjectDetail({ id }: { id: string }) {
                 <dt>Folder</dt>
                 <dd title={project.path}>{project.path}</dd>
                 <dt>Project file</dt>
-                <dd>{plan?.source === 'existing' ? 'offload.yml' : 'Generated on first start'}</dd>
+                <dd>
+                  {plan?.managed ? 'offload.yml (kept up to date by Elsehost)' : plan?.source === 'existing' ? 'offload.yml' : 'Generated on first start'}
+                </dd>
                 {plan?.composeFile && (
                   <>
                     <dt>Compose file</dt>
