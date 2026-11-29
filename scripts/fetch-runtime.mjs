@@ -18,6 +18,9 @@
 //   node scripts/fetch-runtime.mjs --bundle-dir <dir> [--os ...] [--arch ...]
 //       Same as --release, but reads bundles and SHA256SUMS from a local
 //       directory (such as offload-runtime/build/release).
+//
+//   --runtime-version <v> overrides the pinned version, for example to test a
+//   pre-release.
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -38,6 +41,7 @@ const { values } = parseArgs({
   options: {
     release: { type: 'boolean', default: false },
     'bundle-dir': { type: 'string' },
+    'runtime-version': { type: 'string' },
     os: { type: 'string', default: BUILDER_OS[process.platform] },
     arch: { type: 'string', multiple: true, default: [process.arch] }
   }
@@ -94,7 +98,7 @@ async function fromLocalBuild() {
 // Release bundles
 // ---------------------------------------------------------------------------
 
-const version = pkg.elsehost?.runtimeVersion
+const version = values['runtime-version'] ?? pkg.elsehost?.runtimeVersion
 const repository = pkg.elsehost?.runtimeRepository ?? 'rocketbyte/offload-runtime'
 const bundleName = (os, arch) => `offload_${GO_OS[os]}_${GO_ARCH[arch]}_v${version}.tar.gz`
 
