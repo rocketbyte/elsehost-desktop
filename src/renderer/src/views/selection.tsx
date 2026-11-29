@@ -194,3 +194,22 @@ export function RunToggle({ name }: { name: string }) {
     </span>
   )
 }
+
+/** Says when an app doesn't have the chosen environment, and runs its own default instead. */
+export function RunEnvironmentNote({ name }: { name: string }) {
+  const controls = useRunControlsContext()
+  const environment = controls?.selection.environment
+  const supports = controls?.selection.supports?.[name]
+  if (!environment || !supports || supports.includes(environment)) return null
+  return (
+    <span className="tag warn" title={`${name} has no ${environment} environment, so it runs its default. It has ${supports.join(', ')}.`}>
+      No {environment}
+    </span>
+  )
+}
+
+/** The arguments an app's command takes in the chosen environment, if any. */
+export function useEnvironmentArgs(environments: Record<string, string> | undefined): string {
+  const environment = useRunControlsContext()?.selection.environment
+  return (environment && environments?.[environment]) || ''
+}

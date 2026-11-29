@@ -137,6 +137,8 @@ export type ServiceMode = 'script' | 'image' | 'build'
 export interface RuntimeProcess {
   name: string
   command: string
+  /** The arguments added to the command in each environment it supports. */
+  environments?: Record<string, string>
 }
 
 export interface RuntimeService {
@@ -149,6 +151,8 @@ export interface RuntimeService {
   workingDir?: string
   install?: string
   script?: string
+  /** The arguments added to the script in each environment it supports. */
+  environments?: Record<string, string>
   /** Commands that run side by side in a sandbox, instead of script. */
   processes?: RuntimeProcess[]
   command?: string
@@ -234,6 +238,8 @@ export interface RuntimeSelection {
   chosen: string[]
   /** The services that start, with what they depend on. */
   starts: string[]
+  /** For each app that lists environments, the ones it supports; in others it runs its default. */
+  supports?: Record<string, string[]>
 }
 
 /** How a service or an app in a sandbox is doing (`offload status --json`). */

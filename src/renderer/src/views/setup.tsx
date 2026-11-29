@@ -34,7 +34,7 @@ import {
 import { api, cleanError, toast } from '../lib/store'
 import { Banner, Spinner } from '../components/ui'
 import { ConfigureDialog, useClaudeCheck } from './configure'
-import { RunControlsProvider, RunHeader, RunToggle, useRunControls } from './selection'
+import { RunControlsProvider, RunEnvironmentNote, RunHeader, RunToggle, useEnvironmentArgs, useRunControls } from './selection'
 
 interface SetupCardProps {
   /** The project folder. */
@@ -244,6 +244,7 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
         <div className="setup-title">
           {!service.processes?.length && service.enabled && <RunToggle name={service.name} />}
           {service.name}
+          {!service.processes?.length && <RunEnvironmentNote name={service.name} />}
           <span className="tag">{MODE_TITLES[service.mode]}</span>
           {app && <span className="tag accent">{describeStack(app)}</span>}
           {service.processes?.length ? <span className="tag">Sandbox</span> : null}
@@ -256,7 +257,8 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
               <div key={process.name} className="setup-process">
                 {service.enabled && <RunToggle name={process.name} />}
                 <span className="setup-process-name">{process.name}</span>
-                <code className="setup-run">{process.command}</code>
+                <RunEnvironmentNote name={process.name} />
+                <ProcessCommand command={process.command} environments={process.environments} />
               </div>
             ))}
           </div>
@@ -292,6 +294,17 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
         )}
       </div>
     </div>
+  )
+}
+
+/** A command, with the arguments it takes in the chosen environment. */
+function ProcessCommand({ command, environments }: { command: string; environments?: Record<string, string> }) {
+  const args = useEnvironmentArgs(environments)
+  return (
+    <code className="setup-run">
+      {command}
+      {args && <span className="setup-env-args"> {args}</span>}
+    </code>
   )
 }
 
