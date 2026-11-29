@@ -5,11 +5,11 @@ import { stat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
-import { Channels, type AppState, type Host, type Project, type RuntimeInfo } from '@shared/types'
+import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
 import { isValidSshTarget } from '@shared/logic'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
-import { locateRuntime, run, runtimeVersion, setRuntimeOverride } from './runtime'
+import { locateRuntime, run, runJson, runtimeVersion, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
 import { readSshConfigHosts } from './sshconfig'
 import type { Store } from './store'
@@ -172,6 +172,33 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
     return lastLine(result.stdout.split('\n')[0] ?? '')
   })
   handle(Channels.projectsRefresh, z.tuple([id]), (projectId) => live.refreshProject(findProject(projectId).id))
+
+  // Choosing what runs on this computer, and starting and stopping apps.
+  // Names are checked against the runtime's own rules before they're passed.
+  const appName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/, 'Invalid app name.')
+  const environment = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/, 'Invalid environment.')
+  handle(
+    Channels.projectsSelect,
+    z.tuple([folder, z.object({ only: z.array(appName).max(256).nullable().optional(), environment: environment.optional() })]),
+    async (path, choice): Promise<RuntimeSelection> => {
+      await assertWritableProject(path)
+      const args = ['select', '--json']
+      if (choice.only === null) args.push('--all')
+      else if (choice.only?.length === 0) args.push('--none')
+      else if (choice.only) args.push('--only', choice.only.join(','))
+      if (choice.environment) args.push('--env', choice.environment)
+      return runJson<RuntimeSelection>(args, { cwd: path, timeoutMs: 30_000 })
+    }
+  )
+  handle(Channels.projectsStatus, z.tuple([folder]), async (path): Promise<RuntimeStatus> => {
+    await assertWritableProject(path)
+    return runJson<RuntimeStatus>(['status', '--json'], { cwd: path, timeoutMs: 60_000 })
+  })
+  handle(Channels.projectsControl, z.tuple([folder, appName, z.boolean()]), async (path, name, start) => {
+    await assertWritableProject(path)
+    const result = await run([start ? 'start' : 'stop', name], { cwd: path, timeoutMs: 5 * 60_000 })
+    if (result.code !== 0) throw new Error(lastLine(result.stderr) || `Couldn’t ${start ? 'start' : 'stop'} ${name}.`)
+  })
 
   // Configuring with the developer's Claude Code. Runs only write
   // .offload/proposal.*, and applying only writes offload.yml.
