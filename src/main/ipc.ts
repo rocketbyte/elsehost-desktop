@@ -5,7 +5,7 @@ import { stat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
-import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
+import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
 import { isValidSshTarget } from '@shared/logic'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
@@ -141,8 +141,16 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
     live.reconcile()
     return project
   })
-  handle(Channels.projectsRemove, z.tuple([id]), (projectId) => {
-    findProject(projectId)
+  handle(Channels.projectsRemove, z.tuple([id, z.object({ keepOnHost: z.boolean().optional() }).strict().optional()]), async (projectId, options) => {
+    const project = findProject(projectId)
+    if (!options?.keepOnHost) {
+      // Everything the project created on its host goes first, so that
+      // nothing is left behind once it's gone from Elsehost.
+      await runJson<RuntimeRemoval>(['remove', '--yes', '--json', findHost(project.hostId).sshTarget], {
+        cwd: project.path,
+        timeoutMs: 10 * 60_000
+      })
+    }
     store.update((draft) => {
       draft.projects = draft.projects.filter((p) => p.id !== projectId)
     })

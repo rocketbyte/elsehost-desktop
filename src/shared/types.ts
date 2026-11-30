@@ -273,6 +273,19 @@ export interface Host {
   addedAt: string
 }
 
+export interface RemoveProjectOptions {
+  /** Leave the host as it is, such as when it can't be reached. */
+  keepOnHost?: boolean
+}
+
+/** The output of "offload remove --json". */
+export interface RuntimeRemoval {
+  server: string
+  /** What's deleted, as "<kind> <name>". */
+  items: string[]
+  removed: boolean
+}
+
 export interface Project {
   id: string
   name: string
@@ -434,7 +447,12 @@ export interface ElsehostApi {
     chooseFolder(): Promise<string | null>
     preview(path: string, hostId: string): Promise<RuntimePlan>
     add(input: AddProjectInput): Promise<Project>
-    remove(id: string): Promise<void>
+    /**
+     * Deletes everything the project created on its host (containers,
+     * volumes, built images, and its folder there), then removes it from
+     * Elsehost. With keepOnHost, it's only removed from Elsehost.
+     */
+    remove(id: string, options?: RemoveProjectOptions): Promise<void>
     start(id: string): Promise<void>
     stop(id: string): Promise<void>
     revealFolder(id: string): Promise<void>
