@@ -60,6 +60,7 @@ async function removeProject(project: Project, running: boolean): Promise<boolea
     'Everything it created on its host is deleted: its containers, volumes (with their data, such as databases), ' +
     'the images built for it, and its folder there. The project folder on this computer and its offload.yml are not touched.'
   if (!window.confirm(message)) return false
+  toast('info', `Removing ${project.name}…`, 'Deleting what it created on its host. Large folders take a few minutes.')
   try {
     await api.projects.remove(project.id)
     toast('info', `${project.name} removed`, 'Nothing it created is left on its host.')
