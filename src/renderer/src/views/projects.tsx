@@ -51,19 +51,32 @@ async function stopProject(project: Project): Promise<void> {
 }
 
 async function removeProject(project: Project, running: boolean): Promise<boolean> {
-  const message = running
-    ? `${project.name} is running. Stop it before removing it from Elsehost.`
-    : `Remove ${project.name} from Elsehost? Its folder and files are not touched.`
   if (running) {
-    toast('info', 'Stop the project first', message)
+    toast('info', 'Stop the project first', `${project.name} is running. Stop it before removing it.`)
     return false
   }
+  const message =
+    `Remove ${project.name}?\n\n` +
+    'Everything it created on its host is deleted: its containers, volumes (with their data, such as databases), ' +
+    'the images built for it, and its folder there. The project folder on this computer and its offload.yml are not touched.'
   if (!window.confirm(message)) return false
-  const ok = await attempt('Couldn’t remove the project', async () => {
+  try {
     await api.projects.remove(project.id)
+    toast('info', `${project.name} removed`, 'Nothing it created is left on its host.')
     return true
-  })
-  return Boolean(ok)
+  } catch (error) {
+    // A host that can't be reached (or is gone) shouldn't keep the project
+    // in Elsehost forever.
+    const reason = error instanceof Error ? error.message : String(error)
+    if (!window.confirm(`Couldn’t clean up ${project.name} on its host:\n${reason}\n\nRemove it from Elsehost anyway, and leave its files on the host?`)) {
+      return false
+    }
+    const ok = await attempt('Couldn’t remove the project', async () => {
+      await api.projects.remove(project.id, { keepOnHost: true })
+      return true
+    })
+    return Boolean(ok)
+  }
 }
 
 function ProjectActions({ project, status }: { project: Project; status?: ProjectStatus }) {
