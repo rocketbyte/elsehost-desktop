@@ -148,7 +148,8 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
       // nothing is left behind once it's gone from Elsehost.
       await runJson<RuntimeRemoval>(['remove', '--yes', '--json', findHost(project.hostId).sshTarget], {
         cwd: project.path,
-        timeoutMs: 10 * 60_000
+        // Large folders (such as dependencies) take a while to delete.
+        timeoutMs: 30 * 60_000
       })
     }
     store.update((draft) => {

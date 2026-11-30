@@ -145,6 +145,12 @@ export async function runJson<T>(args: string[], options?: RunOptions): Promise<
   try {
     parsed = JSON.parse(result.stdout)
   } catch {
+    // A runtime older than the app doesn't have its newer commands.
+    if (/unknown (command|flag)/.test(result.stderr)) {
+      throw new Error(
+        `The Elsehost runtime (${await locateRuntime()}) is older than this app and can’t run “offload ${args[0]}”. Update the runtime, then try again.`
+      )
+    }
     const message = result.stderr.trim().split('\n').pop()
     throw new Error(message || `The runtime exited with status ${result.code}.`)
   }
