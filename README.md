@@ -33,6 +33,10 @@ bundled with the app.
   container counts, always visible.
 - **Containers**: every container across all hosts, searchable, with streamed
   logs.
+- **Command line**: the app puts the `offload` command on your PATH, so
+  everything it does also works from a terminal, and what you do there
+  shows up in the app. The CLI can also be installed on its own from
+  [rocketbyte/offload-releases](https://github.com/rocketbyte/offload-releases).
 
 ## Development
 
@@ -104,8 +108,10 @@ background and installs on quit.
 
 The runtime bundled into installers is pinned in `package.json`
 (`elsehost.runtimeVersion`). Release builds download that runtime release for
-each platform and architecture and verify it against the release's
-`SHA256SUMS` (`npm run runtime:release`).
+each platform and architecture from the public
+[rocketbyte/offload-releases](https://github.com/rocketbyte/offload-releases)
+repository and verify it against the release's `SHA256SUMS`
+(`npm run runtime:release`).
 
 To release:
 
@@ -123,14 +129,13 @@ Signing is skipped, with a warning, until these repository secrets are set:
 
 | Secret | Purpose |
 | --- | --- |
-| `RUNTIME_RELEASES_TOKEN` | Read access to offload-runtime releases (required) |
 | `RELEASES_PUBLISH_TOKEN` | Write access to elsehost-releases (required to publish) |
 | `MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD` | Developer ID Application certificate |
 | `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization |
 | `WIN_CERTIFICATE_P12_BASE64`, `WIN_CERTIFICATE_PASSWORD` | Windows code signing certificate |
 
-Running the workflow manually builds unsigned installers as workflow artifacts
-without publishing.
+Running the workflow manually builds unsigned installers without publishing;
+tick "upload" to get them as a one-day workflow artifact.
 
 Copyright © 2026 RocketByte. All rights reserved. Proprietary and
 confidential.

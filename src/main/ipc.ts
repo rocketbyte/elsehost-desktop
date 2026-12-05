@@ -9,7 +9,9 @@ import { Channels, type AppState, type Host, type Project, type RuntimeInfo, typ
 import { isValidSshTarget } from '@shared/logic'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
-import { locateRuntime, run, runJson, runtimeVersion, setRuntimeOverride } from './runtime'
+import { addToPath, cliStatus, useBundled } from './cli'
+import { readNotices } from './notices'
+import { currentRuntime, run, runJson, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
 import { readSshConfigHosts } from './sshconfig'
 import type { Store } from './store'
@@ -64,12 +66,30 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
   handle(Channels.getAppVersion, z.tuple([]), () => app.getVersion())
   handle(Channels.getRuntimeInfo, z.tuple([]), async (): Promise<RuntimeInfo> => {
     try {
-      const path = await locateRuntime()
-      return { path, version: await runtimeVersion() }
+      const { path, version, source, bundledVersion } = await currentRuntime()
+      return { path, version, source, bundledVersion }
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) }
     }
   })
+  handle(Channels.getNotices, z.tuple([]), () => readNotices())
+  handle(Channels.openChromiumLicenses, z.tuple([]), async () => {
+    // Electron ships them next to the app's resources.
+    const file = app.isPackaged ? join(process.resourcesPath, 'LICENSES.chromium.html') : join(app.getAppPath(), 'node_modules', 'electron', 'dist', 'LICENSES.chromium.html')
+    const error = await shell.openPath(file)
+    if (error) throw new Error(error)
+  })
+
+  // Command line ------------------------------------------------------------
+
+  handle(Channels.cliStatus, z.tuple([]), () => cliStatus())
+  handle(Channels.cliInstall, z.tuple([]), async () => {
+    await useBundled()
+    // The terminal's offload may be the runtime the app uses now.
+    for (const project of store.get().projects) void live.refreshProject(project.id)
+    return cliStatus()
+  })
+  handle(Channels.cliAddToPath, z.tuple([]), () => addToPath())
 
   // Hosts ------------------------------------------------------------------
 
