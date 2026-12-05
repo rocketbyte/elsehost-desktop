@@ -147,6 +147,45 @@ export interface RuntimeProcess {
 export interface RuntimePortMapping {
   local: number
   container: number
+  /** The port in offload.yml, when it was moved to local on this computer. */
+  declared?: number
+}
+
+/** A port a project opens that's already taken ("offload ports check"). */
+export interface PortConflict {
+  service: string
+  /** The sandbox process that listens on it. */
+  process?: string
+  /** The local port it would open at. */
+  port: number
+  /** The port in offload.yml (differs from port when it was moved). */
+  declared: number
+  container?: number
+  /** Taken by a program on this computer. */
+  local: boolean
+  /** Taken on the host. */
+  server: boolean
+  /** The Compose project on the host that publishes it. */
+  serverProject?: string
+  /** A free port to use instead; absent when none was found. */
+  suggested?: number
+  /** The Elsehost project that holds it on this computer, when it's one. */
+  heldBy?: { projectId: string; name: string }
+}
+
+export interface PortCheck {
+  server?: string
+  /** False when the host couldn't be reached, so only this computer was checked. */
+  serverChecked: boolean
+  serverError?: string
+  running: boolean
+  conflicts: PortConflict[]
+}
+
+/** Open the port offload.yml declares (or its current one) at another port. */
+export interface PortMove {
+  port: number
+  to: number
 }
 
 export interface RuntimeService {
@@ -514,6 +553,12 @@ export interface ElsehostApi {
     remove(id: string, options?: RemoveProjectOptions): Promise<void>
     start(id: string): Promise<void>
     stop(id: string): Promise<void>
+    /** Finds the project's ports that are taken, with free ones to use. Null when the runtime can't check. */
+    checkPorts(id: string): Promise<PortCheck | null>
+    /** Opens ports at other numbers on this computer; offload.yml isn't changed. */
+    movePorts(id: string, moves: PortMove[]): Promise<void>
+    /** Opens every port at offload.yml's number again. */
+    resetPorts(id: string): Promise<void>
     revealFolder(id: string): Promise<void>
     /** Reads the project's offload.yml and status again. */
     refresh(id: string): Promise<void>
@@ -590,6 +635,9 @@ export const Channels = {
   projectsRemove: 'projects:remove',
   projectsStart: 'projects:start',
   projectsStop: 'projects:stop',
+  projectsCheckPorts: 'projects:check-ports',
+  projectsMovePorts: 'projects:move-ports',
+  projectsResetPorts: 'projects:reset-ports',
   projectsReveal: 'projects:reveal',
   projectsRefresh: 'projects:refresh',
   projectsCreateManifest: 'projects:create-manifest',

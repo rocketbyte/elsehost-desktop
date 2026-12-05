@@ -18,8 +18,9 @@ import { composeProjectName, containersForProject } from '@shared/logic'
 import { formatBytes, formatPercent, formatRelative } from '@shared/format'
 import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '../lib/store'
 import { LogViewer } from '../components/shell'
-import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, StatePill, Tabs } from '../components/ui'
+import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, Spinner, StatePill, Tabs } from '../components/ui'
 import { SetupCard } from './setup'
+import { startProject } from '../lib/start'
 import { isManifestInvalid } from '@shared/manifest'
 
 /** Containers for a project plus the remote-port → localhost-port map. */
@@ -32,14 +33,6 @@ function useProjectRuntime(project: Project | undefined, status: ProjectStatus |
     for (const forward of status?.plan?.forwards ?? []) if (forward.localPort) forwarded.set(forward.remotePort, forward.localPort)
     return { containers: containersForProject(hostInfo?.containers, name), forwarded }
   }, [project, status?.plan, hostInfo])
-}
-
-async function startProject(project: Project): Promise<void> {
-  const ok = await attempt(`Couldn’t start ${project.name}`, async () => {
-    await api.projects.start(project.id)
-    return true
-  })
-  if (ok) toast('success', `${project.name} is running`, 'Its ports are forwarded to this computer.')
 }
 
 async function stopProject(project: Project): Promise<void> {
@@ -82,7 +75,8 @@ async function removeProject(project: Project, running: boolean): Promise<boolea
 
 function ProjectActions({ project, status }: { project: Project; status?: ProjectStatus }) {
   const state = status?.state ?? 'stopped'
-  const busy = state === 'starting' || state === 'stopping'
+  const checking = useStore((s) => Boolean(s.checkingPorts[project.id]))
+  const busy = state === 'starting' || state === 'stopping' || checking
   const url = status?.plan?.forwards.find((f) => f.url)?.url
   const startBlocked = isManifestInvalid(status?.plan)
   return (
@@ -92,8 +86,8 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
           <Square size={15} />
         </button>
       ) : (
-        <button className="icon-btn play" title={startBlocked ? 'Fix offload.yml first' : 'Start'} aria-label="Start" disabled={busy || startBlocked} onClick={() => void startProject(project)}>
-          <Play size={16} />
+        <button className="icon-btn play" title={startBlocked ? 'Fix offload.yml first' : checking ? 'Checking its ports…' : 'Start'} aria-label="Start" disabled={busy || startBlocked} onClick={() => void startProject(project)}>
+          {checking ? <Spinner size={14} /> : <Play size={16} />}
         </button>
       )}
       <button className="icon-btn" title="Open in browser" aria-label="Open in browser" disabled={state !== 'running' || !url} onClick={() => url && void api.openUrl(url)}>
@@ -278,6 +272,7 @@ export function ProjectDetail({ id }: { id: string }) {
   const status = useStore((s) => s.projects[id])
   const host = useStore((s) => (project ? s.app.hosts.find((h) => h.id === project.hostId) : undefined))
   const hostStatus = useStore((s) => (project ? s.hosts[project.hostId] : undefined))
+  const checking = useStore((s) => Boolean(s.checkingPorts[id]))
   const [tab, setTab] = useState<ProjectTab>('containers')
   const { containers, forwarded } = useProjectRuntime(project, status)
 
@@ -300,7 +295,7 @@ export function ProjectDetail({ id }: { id: string }) {
   }
 
   const state = status?.state ?? 'stopped'
-  const busy = state === 'starting' || state === 'stopping'
+  const busy = state === 'starting' || state === 'stopping' || checking
   const plan = status?.plan
   const url = plan?.forwards.find((f) => f.url)?.url
   const startBlocked = isManifestInvalid(plan)
@@ -336,7 +331,7 @@ export function ProjectDetail({ id }: { id: string }) {
             </button>
           ) : (
             <button className="btn primary" disabled={busy || startBlocked} title={startBlocked ? 'Fix the problems in offload.yml first' : undefined} onClick={() => void startProject(project)}>
-              <Play size={15} /> {state === 'starting' ? 'Starting…' : 'Start'}
+              {checking ? <Spinner /> : <Play size={15} />} {checking ? 'Checking ports…' : state === 'starting' ? 'Starting…' : 'Start'}
             </button>
           )}
         </div>
@@ -440,7 +435,7 @@ export function ProjectDetail({ id }: { id: string }) {
         <div className="grid cols-2">
           {plan && (
             <div style={{ gridColumn: '1 / -1' }}>
-              <SetupCard path={project.path} plan={plan} running={state === 'running'} onChanged={() => void api.projects.refresh(project.id)} />
+              <SetupCard path={project.path} projectId={project.id} plan={plan} running={state === 'running'} onChanged={() => void api.projects.refresh(project.id)} />
             </div>
           )}
           <div className="card">
