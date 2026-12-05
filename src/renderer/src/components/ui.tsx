@@ -68,7 +68,20 @@ const STATE: Record<ProjectRunState, { color: string; label: string }> = {
   error: { color: 'red', label: 'Needs attention' }
 }
 
-export function StatePill({ state }: { state: ProjectRunState }) {
+/**
+ * A project's state. A running project whose host can't be reached is
+ * "Unreachable": its sync and port forwards are still set up on this
+ * computer, retrying, but nothing answers on its ports until the host is back.
+ */
+export function StatePill({ state, hostOffline, hostName }: { state: ProjectRunState; hostOffline?: boolean; hostName?: string }) {
+  if (state === 'running' && hostOffline) {
+    return (
+      <span className="pill amber" title={`Started, but ${hostName ?? 'its host'} can’t be reached. Sync and ports reconnect on their own when it’s back.`}>
+        <span className="dot pulse" />
+        Unreachable
+      </span>
+    )
+  }
   const { color, label } = STATE[state]
   const busy = state === 'starting' || state === 'stopping'
   return (
