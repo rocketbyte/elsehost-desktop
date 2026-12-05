@@ -70,6 +70,7 @@ const api: ElsehostApi = {
   onHostStatus: (callback) => subscribe(Channels.hostStatus, callback),
   onProjectStatus: (callback) => subscribe(Channels.projectStatus, callback),
   onLog: (callback) => subscribe<LogLine[]>(Channels.log, callback),
+  onActivity: (callback) => subscribe<{ source: string; lines: LogLine[] }>(Channels.activity, callback),
   onConfigure: (callback) => subscribe<ConfigureUpdate>(Channels.configure, callback)
 }
 

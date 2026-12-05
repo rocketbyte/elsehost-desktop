@@ -13,7 +13,7 @@ import {
   Square,
   Trash2
 } from 'lucide-react'
-import type { Project, ProjectStatus, RuntimeContainer } from '@shared/types'
+import type { Project, ProjectStatus, RuntimeContainer, RuntimeForward } from '@shared/types'
 import { composeProjectName, containersForProject } from '@shared/logic'
 import { formatBytes, formatPercent, formatRelative } from '@shared/format'
 import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '../lib/store'
@@ -109,6 +109,49 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
   )
 }
 
+const INLINE_FORWARDS = 3
+
+/**
+ * A project's ports on this computer, on one line: the first few as chips
+ * (links while it runs), and how many more, listed in the tooltip.
+ */
+function Forwards({ forwards, running, hostName }: { forwards: RuntimeForward[]; running: boolean; hostName?: string }) {
+  if (!forwards.length) return <span className="muted">–</span>
+  const sorted = [...forwards].sort((a, b) => a.localPort - b.localPort)
+  const visible = sorted.slice(0, INLINE_FORWARDS)
+  const hidden = sorted.slice(INLINE_FORWARDS)
+  const describe = (forward: RuntimeForward): string =>
+    `localhost:${forward.localPort} → ${forward.service ?? forward.name}${hostName ? ` (port ${forward.remotePort} on ${hostName})` : ''}`
+  return (
+    <span className={`forwards ${running ? 'live' : ''}`}>
+      {visible.map((forward) =>
+        running && forward.url ? (
+          <button
+            key={forward.name}
+            className="port link"
+            title={`Open ${describe(forward)}`}
+            onClick={(event) => {
+              event.stopPropagation()
+              void api.openUrl(forward.url!)
+            }}
+          >
+            :{forward.localPort}
+          </button>
+        ) : (
+          <span key={forward.name} className="port" title={describe(forward)}>
+            :{forward.localPort}
+          </span>
+        )
+      )}
+      {hidden.length > 0 && (
+        <span className="port more" title={hidden.map(describe).join('\n')}>
+          +{hidden.length}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function ProjectRow({ project }: { project: Project }) {
   const status = useStore((s) => s.projects[project.id])
   const host = useStore((s) => s.app.hosts.find((h) => h.id === project.hostId))
@@ -134,29 +177,7 @@ function ProjectRow({ project }: { project: Project }) {
         </span>
       </td>
       <td>
-        {status?.plan?.forwards.length ? (
-          status.plan.forwards.map((forward) =>
-            state === 'running' && forward.url ? (
-              <button
-                key={forward.name}
-                className="port link"
-                title={`${forward.name} → port ${forward.remotePort} on ${host?.name}`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  void api.openUrl(forward.url!)
-                }}
-              >
-                localhost:{forward.localPort}
-              </button>
-            ) : (
-              <span key={forward.name} className="port" title={`${forward.name} → port ${forward.remotePort} on ${host?.name}`}>
-                :{forward.localPort}
-              </span>
-            )
-          )
-        ) : (
-          <span className="muted">–</span>
-        )}
+        <Forwards forwards={status?.plan?.forwards ?? []} running={state === 'running'} hostName={host?.name} />
       </td>
       <td className="narrow num text-2">{containers.length ? `${running} / ${containers.length}` : '–'}</td>
       <td className="narrow muted">{formatRelative(project.lastStartedAt)}</td>
@@ -260,7 +281,8 @@ export function ProjectDetail({ id }: { id: string }) {
   const [tab, setTab] = useState<ProjectTab>('containers')
   const { containers, forwarded } = useProjectRuntime(project, status)
 
-  // Load recent activity (start/stop output) once.
+  // Load the project's activity: the main process keeps its history, from the
+  // app and from terminals, and new lines arrive as they're written.
   useEffect(() => {
     void api.logs.activity(id).then((lines) => seedLogs(`project:${id}`, lines))
   }, [id])
@@ -410,7 +432,9 @@ export function ProjectDetail({ id }: { id: string }) {
           empty={state === 'running' ? 'No containers found for this project yet.' : 'Start the project to create its containers.'}
         />
       )}
-      {tab === 'logs' && <LogViewer source={`project:${project.id}`} tall placeholder="Start or stop the project to see its output here." />}
+      {tab === 'logs' && (
+        <LogViewer source={`project:${project.id}`} tall placeholder="Start or stop the project, here or with offload in a terminal, to see its output here." />
+      )}
       {tab === 'config' && (
         <div className="grid cols-2">
           {plan && (

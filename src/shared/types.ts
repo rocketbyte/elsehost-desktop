@@ -349,6 +349,8 @@ export interface LogLine {
   stream: LogStream
   text: string
   at: number
+  /** Project activity lines are numbered in order, so copies can be merged. */
+  seq?: number
 }
 
 export interface LiveSnapshot {
@@ -537,7 +539,7 @@ export interface ElsehostApi {
     /** Streams `docker logs -f` for a container; returns the log source key. */
     followContainer(hostId: string, containerName: string): Promise<string>
     stopFollowing(source: string): Promise<void>
-    /** Recent start/stop output for a project. */
+    /** A project's recent activity: start and stop output, from the app and from terminals. */
     activity(projectId: string): Promise<LogLine[]>
   }
 
@@ -552,6 +554,8 @@ export interface ElsehostApi {
   onProjectStatus(callback: (status: ProjectStatus) => void): Unsubscribe
   /** Log lines arrive in batches. */
   onLog(callback: (lines: LogLine[]) => void): Unsubscribe
+  /** A project's whole activity, replacing what was shown (after its history was read). */
+  onActivity(callback: (update: { source: string; lines: LogLine[] }) => void): Unsubscribe
   onConfigure(callback: (update: ConfigureUpdate) => void): Unsubscribe
 }
 
@@ -602,5 +606,6 @@ export const Channels = {
   hostStatus: 'event:host-status',
   projectStatus: 'event:project-status',
   log: 'event:log',
+  activity: 'event:activity',
   configure: 'event:configure'
 } as const

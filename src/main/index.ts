@@ -46,7 +46,8 @@ async function main(): Promise<void> {
   const live = new Live(store, {
     hostStatus: (status) => send(Channels.hostStatus, status),
     projectStatus: (status) => send(Channels.projectStatus, status),
-    logs: (lines) => send(Channels.log, lines)
+    logs: (lines) => send(Channels.log, lines),
+    activity: (source, lines) => send(Channels.activity, { source, lines })
   })
   store.subscribe((state) => send(Channels.stateChanged, state))
   const configure = new Configure((update) => send(Channels.configure, update))

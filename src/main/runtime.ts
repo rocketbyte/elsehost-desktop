@@ -36,6 +36,9 @@ export function childEnv(): NodeJS.ProcessEnv {
     }
   }
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: parts.join(delimiter) }
+  // The runtime records which program ran a command in the project's
+  // activity log, so the app can tell its own runs from a terminal's.
+  env.OFFLOAD_CLIENT = 'Elsehost'
   // Never leak Electron's own switches into child processes.
   delete env.ELECTRON_RUN_AS_NODE
   delete env.NODE_OPTIONS
