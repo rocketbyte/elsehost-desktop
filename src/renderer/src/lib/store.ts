@@ -74,6 +74,7 @@ export async function initStore(): Promise<void> {
   api.onState((next) => set(() => ({ app: next })))
   api.onHostStatus((status) => set((s) => ({ hosts: { ...s.hosts, [status.hostId]: status } })))
   api.onProjectStatus((status) => set((s) => ({ projects: { ...s.projects, [status.projectId]: status } })))
+  api.onActivity(({ source, lines }) => seedLogs(source, lines))
   api.onLog((lines) =>
     set((s) => {
       const logs = { ...s.logs }
@@ -83,7 +84,11 @@ export async function initStore(): Promise<void> {
           logs[line.source] = [...(s.logs[line.source] ?? [])]
           copied.add(line.source)
         }
-        logs[line.source]!.push(line)
+        const list = logs[line.source]!
+        // Numbered lines that a snapshot already brought aren't added twice.
+        const last = list[list.length - 1]?.seq
+        if (line.seq !== undefined && last !== undefined && line.seq <= last) continue
+        list.push(line)
       }
       for (const source of copied) {
         const list = logs[source]!
@@ -94,8 +99,17 @@ export async function initStore(): Promise<void> {
   )
 }
 
+/**
+ * Replaces a source's lines with a snapshot from the main process, which
+ * holds the whole history. Lines that arrived after the snapshot was taken
+ * are kept.
+ */
 export function seedLogs(source: string, lines: LogLine[]): void {
-  set((s) => (s.logs[source]?.length ? {} : { logs: { ...s.logs, [source]: lines } }))
+  set((s) => {
+    const last = lines[lines.length - 1]?.seq ?? 0
+    const newer = (s.logs[source] ?? []).filter((line) => line.seq !== undefined && line.seq > last)
+    return { logs: { ...s.logs, [source]: [...lines, ...newer] } }
+  })
 }
 
 export function clearLogs(source: string): void {

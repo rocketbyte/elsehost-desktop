@@ -374,8 +374,11 @@ button.port.link:hover { text-decoration: underline; }
 }
 .input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input-row { display: flex; gap: 8px; }
-.ports { display: inline-flex; flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
+.ports, .forwards { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
+.forwards .port { margin: 0; min-width: 46px; justify-content: center; font-variant-numeric: tabular-nums; }
+.forwards .port.more { min-width: 0; }
 .ports .port { margin: 0; }
+.port.more { cursor: default; }
 td .status-text { max-width: 150px; }
 .port.more { color: var(--text-3); }
 td.nowrap { white-space: nowrap; }

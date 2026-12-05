@@ -246,6 +246,13 @@ export function Toasts() {
 const EMPTY: LogLine[] = []
 
 /** A terminal-style log view that sticks to the bottom unless scrolled up. */
+/** A line's time, with the date for lines from another day (history survives restarts). */
+function formatLogTime(at: number): string {
+  const date = new Date(at)
+  const time = date.toLocaleTimeString([], { hour12: false })
+  return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`
+}
+
 export function LogViewer({ source, tall, placeholder }: { source: string; tall?: boolean; placeholder?: string }) {
   const lines = useStore((s) => s.logs[source] ?? EMPTY)
   const query = useStore((s) => s.query.toLowerCase())
@@ -270,7 +277,7 @@ export function LogViewer({ source, tall, placeholder }: { source: string; tall?
       {visible.length === 0 && <div className="empty-log">{placeholder ?? 'No output yet.'}</div>}
       {visible.map((line, index) => (
         <div className={`line ${line.stream}`} key={index}>
-          <span className="time">{new Date(line.at).toLocaleTimeString([], { hour12: false })}</span>
+          <span className="time">{formatLogTime(line.at)}</span>
           <span>{line.text}</span>
         </div>
       ))}
