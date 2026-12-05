@@ -2,6 +2,7 @@
 
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { Channels } from '@shared/types'
+import { ensureCli } from './cli'
 import { Configure } from './configure'
 import { registerIpc } from './ipc'
 import { Live } from './live'
@@ -64,6 +65,9 @@ async function main(): Promise<void> {
   open()
   live.start()
   startAutoUpdates()
+  // Put offload on the PATH (or update it) without delaying the window. A
+  // new runtime is then used for the projects' next refresh.
+  void ensureCli().catch((error: unknown) => console.error('Unable to install the offload command:', error))
 
   app.on('second-instance', () => {
     if (!window) return open()

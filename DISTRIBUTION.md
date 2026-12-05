@@ -6,28 +6,38 @@ how to ship each release, and what to finish before selling it.
 ## How the pieces fit
 
 ```
-rocketbyte/offload-runtime  (private)     rocketbyte/elsehost-desktop  (private)
-  tag vX.Y.Z                                tag vA.B.C
-     │ release.yml                             │ release.yml
-     ▼                                         ▼
-  GitHub release: CLI + agent bundles   ──►  installers bundle the pinned runtime
-  for every platform + SHA256SUMS            (checksums verified), signed
-                                               │
-                                               ▼
-                                 rocketbyte/elsehost-releases  (public, binaries only)
-                                   draft release ── you publish ──► users download,
-                                                                     apps auto-update
+rocketbyte/offload-runtime  (private)        rocketbyte/elsehost-desktop  (private)
+  tag vX.Y.Z                                   tag vA.B.C
+     │ release.yml (macOS, ~5 min)                │ release.yml
+     ▼                                            ▼
+  CLI + agent bundles for 6 platforms     ──►  installers bundle the pinned runtime
+  + SHA256SUMS + install.sh/.ps1                (checksums verified), signed
+     │                                            │
+     ▼                                            ▼
+rocketbyte/offload-releases  (public)       rocketbyte/elsehost-releases  (public)
+  people install the CLI on its own:          draft release ── you publish ──►
+  curl -fsSL …/install.sh | sh                  users download, apps auto-update
 ```
 
 - **Runtime** (`offload` CLI + agents) is versioned and released on its own.
-  The desktop app pins one runtime version in `package.json`
-  (`elsehost.runtimeVersion`). The CLI and agent versions must match
-  exactly, so they always ship together in one bundle.
+  Each release is published to the public `rocketbyte/offload-releases`
+  repository, so the CLI can be installed without the app, and the desktop
+  app bundles the same files. The desktop app pins one runtime version in
+  `package.json` (`elsehost.runtimeVersion`). The CLI and agent versions
+  must match exactly, so they always ship together in one bundle.
+- **The desktop app puts `offload` on the PATH.** At its first start (and
+  after updates) it installs its runtime where the standalone installer
+  does (`~/.local/share/offload/<version>` linked from
+  `~/.local/bin/offload`; `%LOCALAPPDATA%\Programs\offload` on Windows).
+  Whichever installs the newer version owns the command, and the app uses
+  the newest runtime of the same channel, so the app and the terminal share
+  one background daemon and see the same projects. Settings → Command line
+  shows the state and fixes conflicts (such as a binary copied by hand).
 - **Desktop installers** are published to the public
   `rocketbyte/elsehost-releases` repository. Installed apps check it for
   updates without credentials. Source code never leaves the private repos.
-- Every release starts as a **draft**. Nothing reaches users until you
-  publish the draft.
+- Every desktop release starts as a **draft**. Nothing reaches users until
+  you publish the draft.
 
 ## One-time setup
 
@@ -35,8 +45,31 @@ rocketbyte/offload-runtime  (private)     rocketbyte/elsehost-desktop  (private)
 
 - [x] Release workflows in both repositories.
 - [x] Public `rocketbyte/elsehost-releases` repository.
-- [x] `RUNTIME_RELEASES_TOKEN` and `RELEASES_PUBLISH_TOKEN` secrets.
+- [x] `RELEASES_PUBLISH_TOKEN` secret (desktop repository).
 - [x] Runtime `v0.19.0` released.
+- [x] Public `rocketbyte/offload-releases` repository for the CLI.
+- [ ] `CLI_RELEASES_TOKEN` secret in `rocketbyte/offload-runtime`: a
+      fine-grained token with Contents: read and write on
+      `rocketbyte/offload-releases`. Until it's set, runtime releases skip
+      the public release (with a warning), and the desktop release can't
+      find its runtime. `RUNTIME_RELEASES_TOKEN` is no longer used and can
+      be deleted.
+
+### Keeping GitHub Actions within budget
+
+The organization's included Actions minutes and artifact storage are
+shared by every private repository. When they run out with a $0 spending
+limit, every job fails with "The job was not started because recent
+account payments have failed or your spending limit needs to be
+increased". To keep usage low:
+
+- Pull requests run CI on Linux only; pushes to the main branch run all
+  three platforms (macOS minutes cost 10x, Windows 2x).
+- Releases publish straight to GitHub releases (which don't count against
+  storage). Workflow artifacts are only uploaded from manual runs that ask
+  for them, and expire after a day.
+- A pull request's caches are deleted when it closes.
+- Check usage at Organization settings → Billing and plans → Usage.
 
 ### macOS signing and notarization (required for public distribution)
 
@@ -106,13 +139,13 @@ cd offload-runtime
 # Set VersionTag = "" in pkg/mutagen/version.go (keep Major/Minor/Patch),
 # open a PR, and merge it.
 git checkout master && git pull
-git tag -a v0.19.1 -m "v0.19.1" && git push origin v0.19.1
+git tag -a v0.20.0 -m "v0.20.0" && git push origin v0.20.0
 ```
 
 - The workflow refuses tags that don't match `pkg/mutagen/version.go` and
   never releases `-dev` versions.
-- It takes about 15 to 25 minutes on a macOS runner and publishes the GitHub
-  release automatically.
+- It takes about 5 minutes on a macOS runner and publishes both the
+  private and the public (`offload-releases`) release automatically.
 - Afterwards, move `master` back to development (for example
   `0.20.0-dev`) in a follow-up PR.
 
@@ -202,11 +235,12 @@ Auto-update only moves forward. If a release is bad:
 - [ ] **Legal documents**: an EULA (shown at first launch or linked from
       the download page), terms of service, a privacy policy (state what the
       app collects; today it collects nothing), and a refund policy.
-- [ ] **Open-source notices**: the runtime is based on Mutagen (MIT,
-      Copyright Docker, Inc.) and other MIT, BSD, and Apache libraries.
-      Their licenses require shipping their notices. `offload legal` prints
-      them; also show them in the app (Settings → About) or include a
-      `THIRD_PARTY_NOTICES` file with the installers.
+- [x] **Open-source notices**: the runtime is based on Mutagen (MIT,
+      Copyright Docker, Inc.) and other MIT, BSD, and Apache libraries, and
+      the app ships React, Electron, Chromium, and others. Their licenses
+      require shipping their notices. Settings → About → Open-source
+      licenses shows the app's (collected at build time from what ships),
+      the runtime's (`offload legal`), and Electron's and Chromium's.
 - [ ] **Trademark**: search and file "Elsehost" in your main markets
       (USPTO, EUIPO) before spending on marketing.
 - [ ] **Company**: confirm the legal entity name in the copyright and license
@@ -221,7 +255,9 @@ Auto-update only moves forward. If a release is bad:
 
 | Problem | Fix |
 | --- | --- |
-| Desktop release fails at "Fetch the pinned runtime" | Is `elsehost.runtimeVersion` in `package.json` a published runtime release? Has `RUNTIME_RELEASES_TOKEN` expired? |
+| Every job fails with "The job was not started because recent account payments have failed…" | The organization ran out of included Actions usage. Fix the payment method or raise the spending limit in Billing and plans; see "Keeping GitHub Actions within budget". |
+| Desktop release fails at "Check the tag and the runtime release" | Publish `elsehost.runtimeVersion` from `package.json` first: is it in `rocketbyte/offload-releases`? Was `CLI_RELEASES_TOKEN` set when the runtime was released? |
+| "client/daemon version mismatch" in the terminal | The terminal's `offload` and the running daemon are different versions. Settings → Command line in the app fixes it, or run the installer again. |
 | Two drafts appear for one tag | The "Create draft release" job must succeed before the builds start. Delete the extra draft and re-run the failed jobs. |
 | Desktop release fails to upload | `RELEASES_PUBLISH_TOKEN` needs Contents: write on `elsehost-releases` and must not be expired. |
 | "skipped macOS notarization" in logs | The `APPLE_API_*` secrets are missing. The app is signed but not notarized, so Gatekeeper will still warn. |
