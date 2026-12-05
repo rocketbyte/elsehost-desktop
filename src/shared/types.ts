@@ -139,6 +139,14 @@ export interface RuntimeProcess {
   command: string
   /** The arguments added to the command in each environment it supports. */
   environments?: Record<string, string>
+  /** The ports this process listens on, which its service's ports include. */
+  ports?: RuntimePortMapping[]
+}
+
+/** A port on this computer and the one it reaches in the container. */
+export interface RuntimePortMapping {
+  local: number
+  container: number
 }
 
 export interface RuntimeService {
@@ -156,7 +164,7 @@ export interface RuntimeService {
   /** Commands that run side by side in a sandbox, instead of script. */
   processes?: RuntimeProcess[]
   command?: string
-  ports: { local: number; container: number }[]
+  ports: RuntimePortMapping[]
   dependsOn: string[]
   once?: boolean
 }
