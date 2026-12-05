@@ -311,13 +311,50 @@ export interface RuntimeStatus {
 // Persisted app state
 // ---------------------------------------------------------------------------
 
+/** One way to reach a host over SSH, such as over the local network or the internet. */
+export interface HostConnection {
+  id: string
+  /** Shown in Elsehost, such as "LAN" or "Remote". */
+  name: string
+  /** What's passed to ssh: a ~/.ssh/config alias or user@host. */
+  sshTarget: string
+}
+
 export interface Host {
   id: string
   /** Display name, defaulting to the SSH target. */
   name: string
-  /** What's passed to ssh: a ~/.ssh/config alias or user@host. */
-  sshTarget: string
   addedAt: string
+  /** Ways to reach the host, most preferred first. There's always at least one. */
+  connections: HostConnection[]
+  /** "auto" (the first connection that answers, in order), or the id of the connection to use. */
+  route: string
+  /** The connection in use. */
+  activeConnectionId: string
+  /**
+   * The SSH alias that Elsehost defines (in ~/.elsehost/ssh/config) for a
+   * host with several connections, pointing at the one in use. Projects reach
+   * the host through it, so they follow a switch without restarting.
+   */
+  alias?: string
+  /** What's passed to ssh and offload: the alias, or the only connection's target. */
+  sshTarget: string
+}
+
+/** A message from the main process, shown as a toast. */
+export interface AppNotice {
+  kind: 'info' | 'error'
+  title: string
+  message?: string
+}
+
+/** A connection in a host's edit form; new ones have ids made by the form. */
+export type HostConnectionInput = HostConnection
+
+export interface UpdateHostInput {
+  name: string
+  connections: HostConnectionInput[]
+  route: string
 }
 
 export interface RemoveProjectOptions {
@@ -356,7 +393,7 @@ export interface Settings {
 }
 
 export interface AppState {
-  version: 1
+  version: 2
   hosts: Host[]
   projects: Project[]
   settings: Settings
@@ -536,7 +573,10 @@ export interface ElsehostApi {
     sshConfigHosts(): Promise<SshConfigHost[]>
     check(sshTarget: string): Promise<RuntimeReport>
     add(input: AddHostInput): Promise<Host>
-    rename(id: string, name: string): Promise<void>
+    /** Changes a host's name, its connections, and which one it uses. */
+    update(id: string, input: UpdateHostInput): Promise<void>
+    /** Chooses which connection a host uses (or AUTO_ROUTE). */
+    setRoute(id: string, route: string): Promise<void>
     remove(id: string): Promise<void>
     refresh(id: string): Promise<void>
   }
@@ -610,6 +650,8 @@ export interface ElsehostApi {
   /** A project's whole activity, replacing what was shown (after its history was read). */
   onActivity(callback: (update: { source: string; lines: LogLine[] }) => void): Unsubscribe
   onConfigure(callback: (update: ConfigureUpdate) => void): Unsubscribe
+  /** Something the main process reports, such as a host switching connections. */
+  onNotice(callback: (notice: AppNotice) => void): Unsubscribe
 }
 
 // IPC channel names, kept in one place so main and preload can't drift.
@@ -626,7 +668,9 @@ export const Channels = {
   hostsSshConfig: 'hosts:ssh-config',
   hostsCheck: 'hosts:check',
   hostsAdd: 'hosts:add',
-  hostsRename: 'hosts:rename',
+  hostsUpdate: 'hosts:update',
+  notice: 'app:notice',
+  hostsSetRoute: 'hosts:set-route',
   hostsRemove: 'hosts:remove',
   hostsRefresh: 'hosts:refresh',
   projectsChooseFolder: 'projects:choose-folder',

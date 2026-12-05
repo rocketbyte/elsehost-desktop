@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { z } from 'zod'
 import type { AppState, Settings } from '@shared/types'
+import { AUTO_ROUTE, hostTarget } from '@shared/logic'
 
 const settingsSchema = z.object({
   theme: z.enum(['system', 'light', 'dark']).catch('system'),
@@ -20,14 +21,24 @@ const settingsSchema = z.object({
   statusBarHostId: z.string().max(64).optional().catch(undefined)
 })
 
+const connectionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  sshTarget: z.string()
+})
+
 const stateSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   hosts: z.array(
     z.object({
       id: z.string(),
       name: z.string(),
-      sshTarget: z.string(),
-      addedAt: z.string()
+      addedAt: z.string(),
+      connections: z.array(connectionSchema).min(1),
+      route: z.string(),
+      activeConnectionId: z.string(),
+      alias: z.string().optional(),
+      sshTarget: z.string()
     })
   ),
   projects: z.array(
@@ -46,12 +57,35 @@ const stateSchema = z.object({
 export const DEFAULT_SETTINGS: Settings = { theme: 'system', pollIntervalSeconds: 10 }
 
 function emptyState(): AppState {
-  return { version: 1, hosts: [], projects: [], settings: { ...DEFAULT_SETTINGS } }
+  return { version: 2, hosts: [], projects: [], settings: { ...DEFAULT_SETTINGS } }
 }
 
-/** Upgrades older files. Version 1 is the first format. */
-function migrate(raw: unknown): unknown {
-  return raw
+/**
+ * Upgrades older files. Version 2 gave hosts a list of connections; a
+ * version 1 host becomes a host with its target as its only connection.
+ */
+export function migrate(raw: unknown): unknown {
+  const state = raw as { version?: number; hosts?: Array<Record<string, unknown>> }
+  if (state?.version === 1) {
+    state.version = 2
+    for (const host of state.hosts ?? []) {
+      const id = randomUUID()
+      host.connections = [{ id, name: String(host.sshTarget), sshTarget: host.sshTarget }]
+      host.route = id
+      host.activeConnectionId = id
+    }
+  }
+  return state
+}
+
+/** Keeps what's derived from a host's connections consistent. */
+function normalize(state: AppState): AppState {
+  for (const host of state.hosts) {
+    if (!host.connections.some((c) => c.id === host.activeConnectionId)) host.activeConnectionId = host.connections[0]!.id
+    if (host.route !== AUTO_ROUTE && !host.connections.some((c) => c.id === host.route)) host.route = host.activeConnectionId
+    host.sshTarget = hostTarget(host)
+  }
+  return state
 }
 
 type Listener = (state: AppState) => void
@@ -75,7 +109,7 @@ export class Store {
       return // First launch.
     }
     try {
-      this.state = stateSchema.parse(migrate(JSON.parse(text))) as AppState
+      this.state = normalize(stateSchema.parse(migrate(JSON.parse(text))) as AppState)
     } catch (error) {
       const aside = `${this.path}.corrupt-${Date.now()}`
       console.error(`State file is invalid; moved to ${aside}:`, error)
@@ -92,7 +126,7 @@ export class Store {
   update(change: (draft: AppState) => void): AppState {
     const draft = structuredClone(this.state)
     change(draft)
-    this.state = stateSchema.parse(draft) as AppState
+    this.state = normalize(stateSchema.parse(draft) as AppState)
     for (const listener of this.listeners) listener(this.state)
     this.scheduleSave()
     return this.state

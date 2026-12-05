@@ -1,12 +1,13 @@
 // Elsehost main process entry point.
 
 import { app, BrowserWindow, nativeTheme } from 'electron'
-import { Channels } from '@shared/types'
+import { Channels, type AppNotice } from '@shared/types'
 import { ensureCli } from './cli'
 import { Configure } from './configure'
 import { registerIpc } from './ipc'
 import { Live } from './live'
-import { setRuntimeOverride } from './runtime'
+import { Routing } from './routing'
+import { runJson, setRuntimeOverride } from './runtime'
 import { hardenSessions, registerAppProtocol, registerSchemes } from './security'
 import { Store } from './store'
 import { startAutoUpdates } from './updater'
@@ -51,7 +52,19 @@ async function main(): Promise<void> {
   })
   store.subscribe((state) => send(Channels.stateChanged, state))
   const configure = new Configure((update) => send(Channels.configure, update))
-  registerIpc(store, live, configure)
+  const routing = new Routing(store, {
+    switched: (host, connection, automatic) =>
+      send(Channels.notice, {
+        kind: 'info',
+        title: `${host.name} now uses ${connection.name}`,
+        message: automatic ? `It answers first (${connection.sshTarget}). Running projects moved over; their ports stayed open.` : `Running projects moved over; their ports stayed open.`
+      } satisfies AppNotice),
+    reconnect: async (server) => {
+      await runJson(['reconnect', '--json', server], { timeoutMs: 120_000 })
+    },
+    failed: (message) => send(Channels.notice, { kind: 'error', title: 'Couldn’t switch connections', message } satisfies AppNotice)
+  })
+  registerIpc(store, live, configure, routing)
 
   const open = (): void => {
     window = createMainWindow((visible) => live.setVisible(visible))
@@ -64,6 +77,7 @@ async function main(): Promise<void> {
   }
   open()
   live.start()
+  routing.start()
   startAutoUpdates()
   // Put offload on the PATH (or update it) without delaying the window. A
   // new runtime is then used for the projects' next refresh.
@@ -88,6 +102,7 @@ async function main(): Promise<void> {
     if (flushed) return
     event.preventDefault()
     live.stop()
+    routing.stop()
     configure.cancelAll()
     void store.flush().finally(() => {
       flushed = true

@@ -82,6 +82,7 @@ export async function initStore(): Promise<void> {
   api.onHostStatus((status) => set((s) => ({ hosts: { ...s.hosts, [status.hostId]: status } })))
   api.onProjectStatus((status) => set((s) => ({ projects: { ...s.projects, [status.projectId]: status } })))
   api.onActivity(({ source, lines }) => seedLogs(source, lines))
+  api.onNotice((notice) => toast(notice.kind, notice.title, notice.message))
   api.onLog((lines) =>
     set((s) => {
       const logs = { ...s.logs }

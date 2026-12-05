@@ -2,7 +2,7 @@
 // small, typed API; the renderer never gets ipcRenderer or Node APIs.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { Channels, type ConfigureUpdate, type ElsehostApi, type LogLine } from '../shared/types'
+import { Channels, type AppNotice, type ConfigureUpdate, type ElsehostApi, type LogLine } from '../shared/types'
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args)
 
@@ -29,7 +29,8 @@ const api: ElsehostApi = {
     sshConfigHosts: () => invoke(Channels.hostsSshConfig),
     check: (target) => invoke(Channels.hostsCheck, target),
     add: (input) => invoke(Channels.hostsAdd, input),
-    rename: (id, name) => invoke(Channels.hostsRename, id, name),
+    update: (id, input) => invoke(Channels.hostsUpdate, id, input),
+    setRoute: (id, route) => invoke(Channels.hostsSetRoute, id, route),
     remove: (id) => invoke(Channels.hostsRemove, id),
     refresh: (id) => invoke(Channels.hostsRefresh, id)
   },
@@ -74,7 +75,8 @@ const api: ElsehostApi = {
   onProjectStatus: (callback) => subscribe(Channels.projectStatus, callback),
   onLog: (callback) => subscribe<LogLine[]>(Channels.log, callback),
   onActivity: (callback) => subscribe<{ source: string; lines: LogLine[] }>(Channels.activity, callback),
-  onConfigure: (callback) => subscribe<ConfigureUpdate>(Channels.configure, callback)
+  onConfigure: (callback) => subscribe<ConfigureUpdate>(Channels.configure, callback),
+  onNotice: (callback) => subscribe<AppNotice>(Channels.notice, callback)
 }
 
 contextBridge.exposeInMainWorld('elsehost', api)

@@ -5,6 +5,7 @@
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { ALIAS_PREFIX } from '@shared/logic'
 
 export interface ParsedHost {
   alias: string
@@ -70,5 +71,6 @@ export async function readSshConfigHosts(home = homedir()): Promise<ParsedHost[]
   }
 
   await visit(join(sshDir, 'config'), 0)
-  return [...seen.values()].sort((a, b) => a.alias.localeCompare(b.alias))
+  // Elsehost's own aliases stand for hosts that are already saved.
+  return [...seen.values()].filter((h) => !h.alias.startsWith(ALIAS_PREFIX)).sort((a, b) => a.alias.localeCompare(b.alias))
 }

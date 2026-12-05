@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
-import { Activity, Boxes, Clock, Cpu, FolderGit2, Gauge, HardDrive, MemoryStick, Pencil, Plus, RefreshCw, Server, Trash2, Wifi } from 'lucide-react'
-import type { Host, HostStatus, RuntimeContainer } from '@shared/types'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, ArrowDown, ArrowUp, Boxes, Clock, Cpu, FolderGit2, Gauge, HardDrive, MemoryStick, Pencil, Plus, RefreshCw, Server, Trash2, Wifi } from 'lucide-react'
+import type { Host, HostConnectionInput, HostStatus, RuntimeContainer, SshConfigHost, UpdateHostInput } from '@shared/types'
 import { formatBytes, formatPercent, formatRelative, formatUptime, percentOf } from '@shared/format'
-import { formatPort } from '@shared/logic'
+import { AUTO_ROUTE, MAX_CONNECTIONS, aliasFor, connectionInUse, formatPort, hostInputProblem, isValidSshTarget } from '@shared/logic'
 import { api, attempt, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, EmptyState, HealthPill, Meter, Modal, Spinner } from '../components/ui'
 import { ContainerTable } from './projects'
@@ -21,7 +21,10 @@ function HostCard({ host }: { host: Host }) {
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="name truncate">{host.name}</div>
-          <div className="meta truncate">{info ? `${info.os} · ${info.arch}` : host.sshTarget}</div>
+          <div className="meta truncate">
+            {info ? `${info.os} · ${info.arch}` : connectionInUse(host).sshTarget}
+            {host.connections.length > 1 && ` · ${connectionInUse(host).name}`}
+          </div>
         </div>
         <HealthPill health={status?.health ?? 'unknown'} />
       </div>
@@ -79,7 +82,7 @@ function HostCard({ host }: { host: Host }) {
 export function HostsView() {
   const hosts = useStore((s) => s.app.hosts)
   const query = useStore((s) => s.query.toLowerCase())
-  const visible = hosts.filter((h) => !query || h.name.toLowerCase().includes(query) || h.sshTarget.toLowerCase().includes(query))
+  const visible = hosts.filter((h) => !query || h.name.toLowerCase().includes(query) || h.connections.some((c) => c.sshTarget.toLowerCase().includes(query) || c.name.toLowerCase().includes(query)))
 
   return (
     <div className="page">
@@ -228,7 +231,8 @@ export function HostDetail({ id }: { id: string }) {
             {host.name} <HealthPill health={status?.health ?? 'unknown'} />
           </h1>
           <p>
-            <span className="mono selectable">{host.sshTarget}</span>
+            {host.connections.length > 1 && <ConnectionSwitch host={host} />}
+            <span className="mono selectable">{connectionInUse(host).sshTarget}</span>
             {info && <> · {info.hostname} · updated {formatRelative(status?.updatedAt)}</>}
           </p>
         </div>
@@ -239,7 +243,7 @@ export function HostDetail({ id }: { id: string }) {
           <button className="btn" onClick={() => openDialog({ kind: 'add-project', hostId: host.id })}>
             <Plus size={15} /> Add project
           </button>
-          <button className="icon-btn" title="Rename" aria-label="Rename" onClick={() => setRenaming(true)}>
+          <button className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setRenaming(true)}>
             <Pencil size={15} />
           </button>
           <button className="icon-btn danger" title="Remove" aria-label="Remove" onClick={() => void remove()}>
@@ -248,7 +252,7 @@ export function HostDetail({ id }: { id: string }) {
         </div>
       </div>
 
-      {renaming && <RenameDialog host={host} onClose={() => setRenaming(false)} />}
+      {renaming && <EditHostDialog host={host} onClose={() => setRenaming(false)} />}
 
       {status?.health === 'offline' && (
         <Banner kind="error" title="Can’t reach this host">
@@ -350,34 +354,199 @@ export function HostDetail({ id }: { id: string }) {
   )
 }
 
-function RenameDialog({ host, onClose }: { host: Host; onClose: () => void }) {
+const CHECK_FAILED = new Set(['fail', 'error'])
+
+/** Changes a host's name, the ways to reach it, and which one it uses. */
+function EditHostDialog({ host, onClose }: { host: Host; onClose: () => void }) {
+  const allHosts = useStore((s) => s.app.hosts)
+  const others = useMemo(() => allHosts.filter((h) => h.id !== host.id), [allHosts, host.id])
   const [name, setName] = useState(host.name)
-  const save = async (): Promise<void> => {
-    const trimmed = name.trim()
-    if (trimmed && trimmed !== host.name) await attempt('Couldn’t rename the host', () => api.hosts.rename(host.id, trimmed))
-    onClose()
+  const [connections, setConnections] = useState<HostConnectionInput[]>(host.connections)
+  const [route, setRoute] = useState(host.route)
+  const [suggestions, setSuggestions] = useState<SshConfigHost[]>([])
+  const [checks, setChecks] = useState<Record<string, 'checking' | { ok: boolean; message: string }>>({})
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    void api.hosts.sshConfigHosts().then(setSuggestions)
+  }, [])
+
+  const input: UpdateHostInput = { name, connections, route }
+  const problem = hostInputProblem(input, others)
+  const change = (id: string, patch: Partial<HostConnectionInput>): void => {
+    setConnections((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+    if (patch.sshTarget !== undefined) setChecks(({ [id]: _, ...rest }) => rest)
   }
+  const move = (index: number, by: number): void =>
+    setConnections((list) => {
+      const next = [...list]
+      const [item] = next.splice(index, 1)
+      next.splice(index + by, 0, item!)
+      return next
+    })
+  const remove = (id: string): void => {
+    setConnections((list) => list.filter((c) => c.id !== id))
+    if (route === id) setRoute(AUTO_ROUTE)
+  }
+  const add = (): void => {
+    const used = new Set(connections.map((c) => c.name.toLowerCase()))
+    const label = ['LAN', 'Remote', 'VPN'].find((n) => !used.has(n.toLowerCase())) ?? `Connection ${connections.length + 1}`
+    setConnections((list) => [...list, { id: crypto.randomUUID(), name: label, sshTarget: '' }])
+  }
+  const check = async (connection: HostConnectionInput): Promise<void> => {
+    setChecks((c) => ({ ...c, [connection.id]: 'checking' }))
+    try {
+      const report = await api.hosts.check(connection.sshTarget)
+      const failed = report.checks.find((c) => CHECK_FAILED.has(c.status))
+      setChecks((c) => ({ ...c, [connection.id]: { ok: report.ok, message: report.ok ? 'Reachable, and Docker works.' : (failed?.detail ?? 'It can’t be used.') } }))
+    } catch (error) {
+      setChecks((c) => ({ ...c, [connection.id]: { ok: false, message: error instanceof Error ? error.message : String(error) } }))
+    }
+  }
+  const save = async (): Promise<void> => {
+    setSaving(true)
+    const ok = await attempt('Couldn’t save the host', async () => {
+      await api.hosts.update(host.id, { name: name.trim(), connections, route })
+      return true
+    })
+    setSaving(false)
+    if (ok) onClose()
+  }
+
   return (
     <Modal
-      title="Rename host"
+      title="Edit host"
+      subtitle="How Elsehost shows the host, and the ways to reach it."
+      wide
       onClose={onClose}
       footer={
         <>
+          <span className="grow muted" style={{ fontSize: 12 }}>
+            {problem}
+          </span>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!name.trim()} onClick={() => void save()}>
-            Save
+          <button className="btn primary" disabled={Boolean(problem) || saving} onClick={() => void save()}>
+            {saving ? <Spinner /> : null} Save
           </button>
         </>
       }
     >
       <div className="field">
         <label htmlFor="host-name">Name</label>
-        <input id="host-name" className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void save()} />
-        <span className="hint">Only changes how the host is shown in Elsehost. It still connects with “{host.sshTarget}”.</span>
+        <input id="host-name" className="input" value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
       </div>
+
+      <div className="field">
+        <label>Connections</label>
+        <span className="hint">
+          Ways to reach this host over SSH, such as over your local network and over the internet. Each is an alias from your SSH config or
+          user@host.
+        </span>
+        <datalist id="ssh-aliases">
+          {suggestions.map((s) => (
+            <option key={s.alias} value={s.alias}>
+              {s.hostName}
+            </option>
+          ))}
+        </datalist>
+        <div className="connection-list">
+          {connections.map((connection, index) => {
+            const result = checks[connection.id]
+            return (
+              <div key={connection.id} className="connection-row">
+                <input
+                  className="input connection-name"
+                  aria-label="Connection name"
+                  value={connection.name}
+                  maxLength={32}
+                  onChange={(e) => change(connection.id, { name: e.target.value })}
+                />
+                <input
+                  className={`input mono grow ${connection.sshTarget && !isValidSshTarget(connection.sshTarget) ? 'invalid' : ''}`}
+                  aria-label="SSH host"
+                  placeholder="homelab-lan or user@192.168.1.20"
+                  list="ssh-aliases"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  value={connection.sshTarget}
+                  onChange={(e) => change(connection.id, { sshTarget: e.target.value.trim() })}
+                />
+                <button
+                  className="btn"
+                  disabled={!isValidSshTarget(connection.sshTarget) || result === 'checking'}
+                  onClick={() => void check(connection)}
+                  title="Check that this connection reaches the host"
+                >
+                  {result === 'checking' ? <Spinner /> : <Wifi size={14} />} Check
+                </button>
+                <button className="icon-btn" title="Move up" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}>
+                  <ArrowUp size={14} />
+                </button>
+                <button className="icon-btn" title="Move down" aria-label="Move down" disabled={index === connections.length - 1} onClick={() => move(index, 1)}>
+                  <ArrowDown size={14} />
+                </button>
+                <button className="icon-btn danger" title="Remove" aria-label="Remove" disabled={connections.length === 1} onClick={() => remove(connection.id)}>
+                  <Trash2 size={14} />
+                </button>
+                {result && result !== 'checking' && <div className={`connection-check ${result.ok ? 'ok' : 'failed'}`}>{result.message}</div>}
+              </div>
+            )
+          })}
+        </div>
+        <div>
+          <button className="btn" disabled={connections.length >= MAX_CONNECTIONS} onClick={add}>
+            <Plus size={14} /> Add connection
+          </button>
+        </div>
+      </div>
+
+      {connections.length > 1 && (
+        <div className="field">
+          <label htmlFor="host-route">Use</label>
+          <select id="host-route" className="select" value={route} onChange={(e) => setRoute(e.target.value)}>
+            <option value={AUTO_ROUTE}>Automatically: the first that answers, in this order</option>
+            {connections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name || c.sshTarget}
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            Put the fastest first, such as your local network. Projects reach the host through the SSH alias{' '}
+            <span className="mono">{host.alias ?? aliasFor(name || host.name, new Set(others.flatMap((h) => (h.alias ? [h.alias] : []))))}</span>, which Elsehost
+            points at the connection in use (in ~/.elsehost/ssh/config, which it includes from ~/.ssh/config). Switching keeps running projects and their ports
+            open.
+            {!host.alias && ' Projects that run now move to it the next time they start.'}
+          </span>
+        </div>
+      )}
     </Modal>
+  )
+}
+
+/** Shows the connection a host uses, and switches it. */
+function ConnectionSwitch({ host }: { host: Host }) {
+  const [busy, setBusy] = useState(false)
+  const inUse = connectionInUse(host)
+  const choose = async (route: string): Promise<void> => {
+    setBusy(true)
+    await attempt('Couldn’t switch connections', () => api.hosts.setRoute(host.id, route))
+    setBusy(false)
+  }
+  return (
+    <span className="connection-switch">
+      <select className="select" value={host.route} disabled={busy} onChange={(e) => void choose(e.target.value)} aria-label="Connection">
+        <option value={AUTO_ROUTE}>Automatic ({inUse.name})</option>
+        {host.connections.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      {busy && <Spinner size={12} />}
+    </span>
   )
 }
 

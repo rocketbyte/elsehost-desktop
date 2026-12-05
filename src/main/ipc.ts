@@ -6,7 +6,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
-import { isValidSshTarget } from '@shared/logic'
+import { AUTO_ROUTE, CONNECTION_ID_PATTERN, aliasFor, connectionInUse, hostInputProblem, isValidSshTarget } from '@shared/logic'
 import { MIN_MOVED_PORT } from '@shared/ports'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
@@ -15,11 +15,20 @@ import { readNotices } from './notices'
 import { currentRuntime, run, runJson, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
 import { readSshConfigHosts } from './sshconfig'
+import type { Routing } from './routing'
 import type { Store } from './store'
 
 const id = z.string().uuid()
 const sshTarget = z.string().refine(isValidSshTarget, 'Enter an SSH host alias or user@host.')
 const displayName = z.string().trim().min(1).max(80)
+const route = z.string().regex(CONNECTION_ID_PATTERN)
+const hostInput = z
+  .object({
+    name: z.string().max(200),
+    connections: z.array(z.object({ id: z.string(), name: z.string().max(200), sshTarget: z.string().max(300) }).strict()).max(20),
+    route
+  })
+  .strict()
 const folder = z.string().min(1).max(4096).refine(isAbsolute, 'Path must be absolute.')
 const port = z.number().int().min(1).max(65535)
 /** Ports to move: each port once, each to its own port, none privileged. */
@@ -44,7 +53,7 @@ async function assertDirectory(path: string): Promise<void> {
   if (!info?.isDirectory()) throw new Error('That folder doesn’t exist.')
 }
 
-export function registerIpc(store: Store, live: Live, configure: Configure): void {
+export function registerIpc(store: Store, live: Live, configure: Configure, routing: Routing): void {
   // Folders the user picked in this session. Only these and saved projects
   // can be written to, so the renderer can't write files anywhere else.
   const chosenFolders = new Set<string>()
@@ -105,14 +114,18 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
   handle(Channels.hostsSshConfig, z.tuple([]), () => readSshConfigHosts())
   handle(Channels.hostsCheck, z.tuple([sshTarget]), (target) => checkHost(target))
   handle(Channels.hostsAdd, z.tuple([z.object({ sshTarget, name: displayName.optional() })]), (input) => {
-    if (store.get().hosts.some((h) => h.sshTarget === input.sshTarget)) {
+    if (store.get().hosts.some((h) => h.connections.some((c) => c.sshTarget === input.sshTarget))) {
       throw new Error(`${input.sshTarget} is already saved.`)
     }
+    const connectionId = store.newId()
     const host: Host = {
       id: store.newId(),
       name: input.name || input.sshTarget,
-      sshTarget: input.sshTarget,
-      addedAt: new Date().toISOString()
+      addedAt: new Date().toISOString(),
+      connections: [{ id: connectionId, name: input.sshTarget, sshTarget: input.sshTarget }],
+      route: connectionId,
+      activeConnectionId: connectionId,
+      sshTarget: input.sshTarget
     }
     store.update((draft) => {
       draft.hosts.push(host)
@@ -121,12 +134,37 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
     live.reconcile()
     return host
   })
-  handle(Channels.hostsRename, z.tuple([id, displayName]), (hostId, name) => {
-    findHost(hostId)
+  handle(Channels.hostsUpdate, z.tuple([id, hostInput]), async (hostId, input) => {
+    const before = findHost(hostId)
+    const problem = hostInputProblem(input, store.get().hosts.filter((h) => h.id !== hostId))
+    if (problem) throw new Error(problem)
     store.update((draft) => {
       const host = draft.hosts.find((h) => h.id === hostId)
-      if (host) host.name = name
+      if (!host) return
+      host.name = input.name.trim()
+      host.connections = input.connections.map((c) => ({ id: c.id, name: c.name.trim(), sshTarget: c.sshTarget }))
+      host.route = input.route
+      // A host with several connections gets an alias, which it keeps, so
+      // projects started through it keep working.
+      if (!host.alias && host.connections.length > 1) {
+        host.alias = aliasFor(host.name, new Set(draft.hosts.flatMap((h) => (h.alias ? [h.alias] : []))))
+      }
     })
+    // Projects started through the alias follow a change to where the
+    // connection in use goes (such as an edited address).
+    const after = findHost(hostId)
+    const moved = Boolean(before.alias) && connectionInUse(before).sshTarget !== connectionInUse(after).sshTarget
+    await routing.apply(hostId, moved)
+    live.reconcile()
+  })
+  handle(Channels.hostsSetRoute, z.tuple([id, route]), async (hostId, chosen) => {
+    const host = findHost(hostId)
+    if (chosen !== AUTO_ROUTE && !host.connections.some((c) => c.id === chosen)) throw new Error('That connection doesn’t exist.')
+    store.update((draft) => {
+      const target = draft.hosts.find((h) => h.id === hostId)
+      if (target) target.route = chosen
+    })
+    await routing.apply(hostId)
   })
   handle(Channels.hostsRemove, z.tuple([id]), (hostId) => {
     findHost(hostId)
@@ -137,6 +175,7 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
       draft.hosts = draft.hosts.filter((h) => h.id !== hostId)
       if (draft.settings.statusBarHostId === hostId) draft.settings.statusBarHostId = draft.hosts[0]?.id
     })
+    void routing.refresh()
     live.reconcile()
   })
   handle(Channels.hostsRefresh, z.tuple([id]), (hostId) => live.refreshHost(findHost(hostId).id))
