@@ -18,7 +18,7 @@ import {
   Server,
   Sparkles,
   TriangleAlert, KeyRound } from 'lucide-react'
-import type { RuntimeHook, RuntimePlan, RuntimeService, RuntimeStep } from '@shared/types'
+import type { RuntimeHook, RuntimePlan, RuntimePortMapping, RuntimeProcess, RuntimeService, RuntimeStep } from '@shared/types'
 import {
   MODE_TITLES,
   PHASE_TITLES,
@@ -34,7 +34,7 @@ import {
 import { api, cleanError, toast } from '../lib/store'
 import { Banner, Spinner } from '../components/ui'
 import { ConfigureDialog, useClaudeCheck } from './configure'
-import { RunControlsProvider, RunEnvironmentNote, RunHeader, RunToggle, useEnvironmentArgs, useRunControls } from './selection'
+import { RunControlsProvider, RunEnvironmentNote, RunHeader, RunToggle, useEnvironmentArgs, useRunControls, useRunControlsContext } from './selection'
 
 interface SetupCardProps {
   /** The project folder. */
@@ -238,28 +238,35 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
 function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimePlan }) {
   const app = plan.draft?.apps.find((candidate) => candidate.name === service.name)
   const guesses = guessesFor(plan, service.name)
+  const processes = service.processes ?? []
+  const sandbox = processes.length > 0
+  // A sandbox's ports are shown on the processes that listen on them; any
+  // the processes don't list are the service's own.
+  const listed = new Set(processes.flatMap((process) => (process.ports ?? []).map((port) => port.local)))
+  const servicePorts = sandbox ? service.ports.filter((port) => !listed.has(port.local)) : service.ports
   return (
-    <div className={`setup-row ${service.enabled ? '' : 'off'}`}>
+    <div className={`setup-row ${service.enabled ? '' : 'off'} ${sandbox ? 'sandbox' : ''}`}>
       <div className="setup-main">
         <div className="setup-title">
-          {!service.processes?.length && service.enabled && <RunToggle name={service.name} />}
-          {service.name}
-          {!service.processes?.length && <RunEnvironmentNote name={service.name} />}
+          {!sandbox && service.enabled && <RunToggle name={service.name} />}
+          <span className="setup-name">{service.name}</span>
+          {!sandbox && <RunEnvironmentNote name={service.name} />}
           <span className="tag">{MODE_TITLES[service.mode]}</span>
           {app && <span className="tag accent">{describeStack(app)}</span>}
-          {service.processes?.length ? <span className="tag">Sandbox</span> : null}
+          {sandbox && <span className="tag">Sandbox · {processes.length} {processes.length === 1 ? 'process' : 'processes'}</span>}
           {service.once && <span className="tag">Runs once</span>}
           {!service.enabled && <span className="tag">Disabled</span>}
+          {sandbox && servicePorts.length > 0 && (
+            <>
+              <span className="grow" />
+              <PortChips ports={servicePorts} name={service.name} />
+            </>
+          )}
         </div>
-        {service.processes?.length ? (
-          <div className="setup-processes">
-            {service.processes.map((process) => (
-              <div key={process.name} className="setup-process">
-                {service.enabled && <RunToggle name={process.name} />}
-                <span className="setup-process-name">{process.name}</span>
-                <RunEnvironmentNote name={process.name} />
-                <ProcessCommand command={process.command} environments={process.environments} />
-              </div>
+        {sandbox ? (
+          <div className="process-table" role="table" aria-label={`${service.name} processes`}>
+            {processes.map((process) => (
+              <ProcessRow key={process.name} process={process} enabled={service.enabled} />
             ))}
           </div>
         ) : (
@@ -276,32 +283,83 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
           </div>
         )}
       </div>
-      <div className="setup-ports">
-        {service.ports.length === 0 ? (
-          <span className="muted">No ports</span>
-        ) : (
-          service.ports.map((port) => (
-            <span key={port.local} className="port" title={`Port ${port.container} in the container`}>
-              localhost:{port.local}
-              {port.local !== port.container && (
-                <>
-                  {' '}
-                  <ArrowRight size={11} /> {port.container}
-                </>
-              )}
-            </span>
-          ))
-        )}
-      </div>
+      {!sandbox && (
+        <div className="setup-ports">
+          {servicePorts.length === 0 ? <span className="muted">No ports</span> : <PortChips ports={servicePorts} name={service.name} />}
+        </div>
+      )}
     </div>
   )
 }
 
-/** A command, with the arguments it takes in the chosen environment. */
+/** One process of a sandbox: its switch, name, command, and ports, in columns shared with the others. */
+function ProcessRow({ process, enabled }: { process: RuntimeProcess; enabled: boolean }) {
+  const controls = useRunControlsContext()
+  const state = controls?.running ? controls.stateOf(process.name) : undefined
+  const off = controls?.running ? state !== 'running' && state !== 'starting' : controls ? !controls.chosen(process.name) : false
+  return (
+    <div className={`process-row ${off ? 'off' : ''}`} role="row">
+      <span className="process-toggle" role="cell">
+        {enabled && <RunToggle name={process.name} />}
+      </span>
+      <span className="process-name" role="cell" title={process.name}>
+        {process.name}
+        <RunEnvironmentNote name={process.name} />
+      </span>
+      <span className="process-command" role="cell">
+        <ProcessCommand command={process.command} environments={process.environments} />
+      </span>
+      <span className="process-ports" role="cell">
+        <PortChips ports={process.ports ?? []} name={process.name} />
+      </span>
+    </div>
+  )
+}
+
+/**
+ * Ports as compact chips (":3000"), opening in the browser while the
+ * process or service that listens on them runs.
+ */
+function PortChips({ ports, name }: { ports: RuntimePortMapping[]; name: string }) {
+  const controls = useRunControlsContext()
+  const state = controls?.running ? controls.stateOf(name) : undefined
+  const live = state === 'running'
+  if (ports.length === 0) return null
+  return (
+    <span className="port-chips">
+      {ports.map((port) => {
+        const mapped = port.local !== port.container
+        const title = `localhost:${port.local}${mapped ? `, port ${port.container} in the container` : ''}${live ? '. Click to open.' : ''}`
+        const label = (
+          <>
+            :{port.local}
+            {mapped && (
+              <span className="port-target">
+                <ArrowRight size={10} />
+                {port.container}
+              </span>
+            )}
+          </>
+        )
+        return live ? (
+          <button key={port.local} className="port link" title={title} onClick={() => void api.openUrl(`http://localhost:${port.local}`)}>
+            {label}
+          </button>
+        ) : (
+          <span key={port.local} className="port" title={title}>
+            {label}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+/** A command on one line, with the arguments it takes in the chosen environment; the whole command is in its tooltip. */
 function ProcessCommand({ command, environments }: { command: string; environments?: Record<string, string> }) {
   const args = useEnvironmentArgs(environments)
   return (
-    <code className="setup-run">
+    <code className="setup-run one-line" title={args ? `${command} ${args}` : command}>
       {command}
       {args && <span className="setup-env-args"> {args}</span>}
     </code>
