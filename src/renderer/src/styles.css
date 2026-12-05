@@ -658,3 +658,14 @@ td.nowrap { white-space: nowrap; }
 .port.moved { border-style: dashed; border-color: var(--amber); }
 .moved-note { align-items: center; }
 .moved-note .link-btn { margin-left: auto; white-space: nowrap; }
+
+/* Host connections */
+.connection-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
+.connection-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.connection-row .connection-name { width: 120px; flex: none; }
+.connection-row .grow { flex: 1; min-width: 160px; }
+.connection-check { flex-basis: 100%; font-size: 12px; padding-left: 126px; }
+.connection-check.ok { color: var(--green); }
+.connection-check.failed { color: var(--red); }
+.connection-switch { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; vertical-align: middle; }
+.connection-switch .select { padding: 2px 8px; height: auto; font-size: 12.5px; }

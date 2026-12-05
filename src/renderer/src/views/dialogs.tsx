@@ -148,7 +148,7 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    void api.hosts.sshConfigHosts().then((hosts) => setSuggestions(hosts.filter((h) => !saved.some((s) => s.sshTarget === h.alias))))
+    void api.hosts.sshConfigHosts().then((hosts) => setSuggestions(hosts.filter((h) => !saved.some((s) => s.connections.some((c) => c.sshTarget === h.alias)))))
   }, [saved])
 
   const valid = isValidSshTarget(target)

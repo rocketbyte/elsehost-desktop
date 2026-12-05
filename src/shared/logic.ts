@@ -1,7 +1,7 @@
 // Pure helpers shared by the main process and renderer. This module must not
 // import Electron or Node APIs so that it can be unit tested directly.
 
-import type { HostHealth, RuntimeContainer, RuntimeHostInfo, RuntimePlan } from './types'
+import type { Host, HostConnection, HostHealth, RuntimeContainer, RuntimeHostInfo, RuntimePlan, UpdateHostInput } from './types'
 
 /** Connections slower than this to first response are shown as degraded. */
 export const SLOW_CONNECTION_MS = 2500
@@ -14,6 +14,81 @@ export const CONTAINER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/
 
 export function isValidSshTarget(target: string): boolean {
   return SSH_TARGET_PATTERN.test(target)
+}
+
+/** A host route that uses the first connection that answers, in the host's order. */
+export const AUTO_ROUTE = 'auto'
+
+/** Starts the SSH aliases that Elsehost defines. */
+export const ALIAS_PREFIX = 'elsehost-'
+
+/** The most connections a host can have. */
+export const MAX_CONNECTIONS = 6
+
+/** Matches ids of connections, including ones made by the edit form. */
+export const CONNECTION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+
+/** Makes an SSH alias for a host from its name, unlike the taken ones. */
+export function aliasFor(name: string, taken: ReadonlySet<string>): string {
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'host'
+  let alias = ALIAS_PREFIX + slug
+  for (let n = 2; taken.has(alias); n++) alias = `${ALIAS_PREFIX}${slug}-${n}`
+  return alias
+}
+
+/** The connection a host uses now. */
+export function connectionInUse(host: Pick<Host, 'connections' | 'activeConnectionId'>): HostConnection {
+  return host.connections.find((c) => c.id === host.activeConnectionId) ?? host.connections[0]!
+}
+
+/** What ssh and offload are given for a host: its alias, or its only connection's target. */
+export function hostTarget(host: Pick<Host, 'alias' | 'connections' | 'activeConnectionId'>): string {
+  return host.alias ?? connectionInUse(host).sshTarget
+}
+
+/**
+ * Chooses the connection for a route: the chosen one, or (automatically) the
+ * first one, in order, that answers. Without any that answer, it keeps the
+ * current one.
+ */
+export function chooseConnection(
+  connections: readonly HostConnection[],
+  route: string,
+  current: string,
+  answers: (connection: HostConnection) => boolean
+): string {
+  if (route !== AUTO_ROUTE) return connections.some((c) => c.id === route) ? route : connections[0]!.id
+  return connections.find(answers)?.id ?? (connections.some((c) => c.id === current) ? current : connections[0]!.id)
+}
+
+/** Checks a host's edit form, returning what's wrong, if anything. */
+export function hostInputProblem(input: UpdateHostInput, otherHosts: readonly Host[]): string | undefined {
+  const name = input.name.trim()
+  if (!name || name.length > 64) return 'Enter a name of up to 64 characters.'
+  if (input.connections.length === 0) return 'Add a connection.'
+  if (input.connections.length > MAX_CONNECTIONS) return `A host can have up to ${MAX_CONNECTIONS} connections.`
+  const names = new Set<string>()
+  const targets = new Set<string>()
+  for (const connection of input.connections) {
+    const label = connection.name.trim()
+    if (!CONNECTION_ID_PATTERN.test(connection.id)) return 'A connection is invalid.'
+    if (!label || label.length > 32) return 'Give each connection a name of up to 32 characters.'
+    if (names.has(label.toLowerCase())) return `Two connections are named “${label}”.`
+    names.add(label.toLowerCase())
+    if (!isValidSshTarget(connection.sshTarget)) return `“${connection.sshTarget}” isn’t an SSH host alias or user@host.`
+    if (connection.sshTarget.startsWith(ALIAS_PREFIX)) return `“${connection.sshTarget}” is an alias Elsehost defines; use the host’s own SSH alias or address.`
+    if (targets.has(connection.sshTarget)) return `“${connection.sshTarget}” is listed twice.`
+    targets.add(connection.sshTarget)
+    const owner = otherHosts.find((h) => h.connections.some((c) => c.sshTarget === connection.sshTarget))
+    if (owner) return `“${connection.sshTarget}” is already a connection of ${owner.name}.`
+  }
+  if (input.route !== AUTO_ROUTE && !input.connections.some((c) => c.id === input.route)) return 'Choose which connection to use.'
+  return undefined
 }
 
 export function isValidContainerName(name: string): boolean {
