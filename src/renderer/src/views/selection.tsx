@@ -159,20 +159,28 @@ export function RunHeader({ controls }: { controls: RunControls }) {
 
 const STATE_TITLES: Record<string, string> = { running: 'Running', starting: 'Starting', stopped: 'Stopped', exited: 'Exited', failed: 'Install failed' }
 
-/** A checkbox before a project starts; an on/off switch with its state while it runs. */
+/**
+ * An on/off switch: before a project starts, it chooses whether the app runs
+ * here; while it runs, it starts and stops the app and shows its state.
+ */
 export function RunToggle({ name }: { name: string }) {
   const controls = useRunControlsContext()
   if (!controls) return null
   if (!controls.running) {
+    const chosen = controls.chosen(name)
     return (
-      <input
-        type="checkbox"
-        className="run-check"
-        checked={controls.chosen(name)}
-        onChange={() => controls.toggle(name)}
-        aria-label={`Run ${name}`}
-        title={controls.chosen(name) ? `${name} runs on this computer` : `${name} doesn’t run`}
-      />
+      <span className="run-switch-wrap">
+        <button
+          className={`run-switch chosen ${chosen ? 'on' : ''}`}
+          role="switch"
+          aria-checked={chosen}
+          aria-label={`Run ${name}`}
+          onClick={() => controls.toggle(name)}
+          title={chosen ? `${name} runs on this computer` : `${name} doesn’t run`}
+        >
+          <span className="run-knob" />
+        </button>
+      </span>
     )
   }
   const state = controls.stateOf(name)
