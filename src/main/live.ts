@@ -26,6 +26,8 @@ import type {
   LiveSnapshot,
   LogLine,
   LogStream,
+  PortCheck,
+  PortMove,
   Project,
   ProjectStatus,
   RuntimeHostInfo,
@@ -448,6 +450,65 @@ export class Live {
       if (saved) saved.lastStartedAt = new Date().toISOString()
     })
     void this.refreshHost(host.id)
+  }
+
+  /**
+   * Finds the project's ports that are taken here or on its host, with free
+   * ones to use, and names the Elsehost project holding each one here.
+   * Returns null when the runtime can't check (an older runtime), so that
+   * starting goes on as before and its own checks report a taken port.
+   */
+  async checkPorts(projectId: string): Promise<PortCheck | null> {
+    const project = this.project(projectId)
+    const host = project && this.host(project.hostId)
+    if (!project || !host) throw new Error('Unknown project.')
+    let check: PortCheck
+    try {
+      check = await runJson<PortCheck>(['ports', 'check', '--json', host.sshTarget], { cwd: project.path, timeoutMs: 45_000 })
+    } catch (error) {
+      if (/older than this app/.test(errorMessage(error))) return null
+      throw error
+    }
+    if (!Array.isArray(check?.conflicts)) return null
+    for (const conflict of check.conflicts) {
+      if (!conflict.local) continue
+      const holder = this.store.get().projects.find((other) => {
+        if (other.id === projectId) return false
+        const status = this.projects.get(other.id)
+        if (status?.state !== 'running' && status?.state !== 'starting') return false
+        return status.plan?.forwards.some((forward) => forward.localPort === conflict.port) ?? false
+      })
+      if (holder) conflict.heldBy = { projectId: holder.id, name: holder.name }
+    }
+    return check
+  }
+
+  /**
+   * Opens ports at other numbers on this computer, one at a time, as
+   * "offload ports move" does; it refuses ports that are taken or are the
+   * project's own. offload.yml isn't changed.
+   */
+  async movePorts(projectId: string, moves: PortMove[]): Promise<void> {
+    const project = this.project(projectId)
+    if (!project) throw new Error('Unknown project.')
+    try {
+      for (const move of moves) {
+        await runJson(['ports', 'move', String(move.port), String(move.to), '--json'], { cwd: project.path, timeoutMs: 15_000 })
+      }
+    } finally {
+      await this.refreshProject(projectId)
+    }
+  }
+
+  /** Opens every port at offload.yml's number again. */
+  async resetPorts(projectId: string): Promise<void> {
+    const project = this.project(projectId)
+    if (!project) throw new Error('Unknown project.')
+    try {
+      await runJson(['ports', 'reset', '--json'], { cwd: project.path, timeoutMs: 15_000 })
+    } finally {
+      await this.refreshProject(projectId)
+    }
   }
 
   async stopProject(projectId: string): Promise<void> {

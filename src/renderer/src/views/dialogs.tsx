@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, FolderOpen, KeyRound, RotateCw, Server } from 'lucide-react'
-import type { RuntimePlan, RuntimeReport, SshConfigHost } from '@shared/types'
+import { ArrowRight, Check, FolderOpen, KeyRound, Play, RotateCw, Server } from 'lucide-react'
+import type { PortCheck, RuntimePlan, RuntimeReport, SshConfigHost } from '@shared/types'
+import { describeHolder, portLabel, validatePortChoices } from '@shared/ports'
+import { startProject } from '../lib/start'
 import { isValidSshTarget } from '@shared/logic'
 import { api, cleanError, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, CheckList, Modal, Spinner } from '../components/ui'
@@ -12,7 +14,125 @@ export function Dialogs() {
   if (!dialog) return null
   const close = (): void => openDialog(null)
   if (dialog.kind === 'add-host') return <AddHostDialog onClose={close} />
+  if (dialog.kind === 'taken-ports') return <TakenPortsDialog key={dialog.projectId} projectId={dialog.projectId} check={dialog.check} onClose={close} />
   return <AddProjectDialog onClose={close} initialHostId={dialog.hostId} />
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Some of a project's ports are taken, here or on its host. It offers free
+ * ones, which open on this computer only (offload.yml isn't changed), and
+ * starts the project with them.
+ */
+function TakenPortsDialog({ projectId, check, onClose }: { projectId: string; check: PortCheck; onClose: () => void }) {
+  const project = useStore((s) => s.app.projects.find((p) => p.id === projectId))
+  const host = useStore((s) => (project ? s.app.hosts.find((h) => h.id === project.hostId) : undefined))
+  const forwards = useStore((s) => s.projects[projectId]?.plan?.forwards)
+  const [values, setValues] = useState<Record<number, string>>(() =>
+    Object.fromEntries(check.conflicts.map((conflict) => [conflict.port, conflict.suggested ? String(conflict.suggested) : '']))
+  )
+  const [touched, setTouched] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const conflicts = check.conflicts
+  const takenPorts = new Set(conflicts.map((conflict) => conflict.port))
+  const reserved = (forwards ?? []).map((forward) => forward.localPort).filter((port) => !takenPorts.has(port))
+  const errors = validatePortChoices(conflicts, values, reserved)
+  const valid = Object.keys(errors).length === 0
+  const hostName = host?.name ?? 'the host'
+  if (!project) return null
+
+  const submit = async (): Promise<void> => {
+    setTouched(true)
+    if (!valid || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.projects.movePorts(
+        project.id,
+        conflicts.map((conflict) => ({ port: conflict.declared, to: Number(values[conflict.port]) }))
+      )
+    } catch (e) {
+      setError(cleanError(e))
+      setBusy(false)
+      return
+    }
+    onClose()
+    // Checked again: another program may have taken a port meanwhile.
+    void startProject(project)
+  }
+
+  const count = conflicts.length
+  return (
+    <Modal
+      wide
+      title={count === 1 ? 'A port is taken' : `${count} ports are taken`}
+      subtitle={`${project.name} can’t open ${count === 1 ? 'this port' : 'these ports'}. Start it on free ones instead, on this computer only: offload.yml isn’t changed.`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="grow muted taken-note">Settings in your app that use the old {count === 1 ? 'port' : 'ports'}, such as an API address, need the new {count === 1 ? 'one' : 'ones'} too.</span>
+          <button className="btn" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => void submit()} disabled={busy || (touched && !valid)}>
+            {busy ? <Spinner /> : <Play size={14} />} {count === 1 ? 'Use this port and start' : 'Use these ports and start'}
+          </button>
+        </>
+      }
+    >
+      {!check.serverChecked && check.serverError && (
+        <Banner kind="warning">Couldn’t reach {hostName}, so only this computer’s ports were checked.</Banner>
+      )}
+      {error && <Banner kind="error" title="Couldn’t use those ports">{error}</Banner>}
+      <form
+        className="taken-ports"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        {conflicts.map((conflict) => {
+          const fieldError = touched || values[conflict.port] !== (conflict.suggested ? String(conflict.suggested) : '') ? errors[conflict.port] : undefined
+          const inputId = `taken-port-${conflict.port}`
+          return (
+            <div key={conflict.port} className="taken-port">
+              <div className="taken-app">
+                <label htmlFor={inputId} className="taken-name">
+                  {portLabel(conflict)}
+                </label>
+                <span className="taken-why">{describeHolder(conflict, hostName)}</span>
+              </div>
+              <span className="port taken-old" title={`localhost:${conflict.port} is taken`}>
+                :{conflict.port}
+              </span>
+              <ArrowRight size={14} className="taken-arrow" aria-hidden />
+              <div className="taken-new">
+                <input
+                  id={inputId}
+                  className={`input mono ${fieldError ? 'invalid' : ''}`}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={5}
+                  value={values[conflict.port] ?? ''}
+                  aria-invalid={Boolean(fieldError)}
+                  aria-describedby={fieldError ? `${inputId}-error` : undefined}
+                  onChange={(event) => setValues((current) => ({ ...current, [conflict.port]: event.target.value.replace(/\D/g, '') }))}
+                />
+                {fieldError && (
+                  <span id={`${inputId}-error`} className="taken-error" role="alert">
+                    {fieldError}
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        })}
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  )
 }
 
 // ---------------------------------------------------------------------------

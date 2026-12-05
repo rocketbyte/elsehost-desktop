@@ -3,7 +3,7 @@
 // host stats update re-renders only the components that read it.
 
 import { useSyncExternalStore } from 'react'
-import type { AppState, HostStatus, LogLine, ProjectStatus } from '@shared/types'
+import type { AppState, HostStatus, LogLine, PortCheck, ProjectStatus } from '@shared/types'
 
 export type Route =
   | { view: 'projects' }
@@ -20,7 +20,11 @@ export interface Toast {
   message?: string
 }
 
-export type Dialog = { kind: 'add-host' } | { kind: 'add-project'; hostId?: string } | null
+export type Dialog =
+  | { kind: 'add-host' }
+  | { kind: 'add-project'; hostId?: string }
+  | { kind: 'taken-ports'; projectId: string; check: PortCheck }
+  | null
 
 export interface UiState {
   app: AppState
@@ -31,6 +35,8 @@ export interface UiState {
   query: string
   dialog: Dialog
   toasts: Toast[]
+  /** Projects whose ports are being checked before they start. */
+  checkingPorts: Record<string, boolean>
 }
 
 const MAX_LOG_LINES = 3000
@@ -69,7 +75,8 @@ export async function initStore(): Promise<void> {
     route: { view: app.projects.length || !app.hosts.length ? 'projects' : 'hosts' },
     query: '',
     dialog: null,
-    toasts: []
+    toasts: [],
+    checkingPorts: {}
   }
   api.onState((next) => set(() => ({ app: next })))
   api.onHostStatus((status) => set((s) => ({ hosts: { ...s.hosts, [status.hostId]: status } })))
@@ -122,6 +129,15 @@ export function navigate(route: Route): void {
 
 export function setQuery(query: string): void {
   set(() => ({ query }))
+}
+
+export function setCheckingPorts(projectId: string, checking: boolean): void {
+  set((s) => {
+    const checkingPorts = { ...s.checkingPorts }
+    if (checking) checkingPorts[projectId] = true
+    else delete checkingPorts[projectId]
+    return { checkingPorts }
+  })
 }
 
 export function openDialog(dialog: Dialog): void {
