@@ -12,10 +12,13 @@ const THEMES: { id: ThemePreference; label: string; icon: React.ReactNode }[] = 
 
 const INTERVALS = [5, 10, 30, 60, 300]
 
-const SOURCE: Record<NonNullable<RuntimeInfo['source']>, string> = {
-  bundled: 'Included with Elsehost',
-  terminal: 'Your terminal’s offload, which is newer than the one included with Elsehost',
-  custom: 'Custom path'
+function describeSource(runtime: RuntimeInfo): string {
+  if (runtime.source === 'custom') return 'Custom path.'
+  if (runtime.source === 'bundled') return 'Included with Elsehost.'
+  if (runtime.bundledVersion && runtime.version !== runtime.bundledVersion) {
+    return `Your terminal’s offload, which is newer than the one included with Elsehost (v${runtime.bundledVersion}).`
+  }
+  return 'Your terminal’s offload, the same version as the one included with Elsehost, so the app and the terminal share one background service.'
 }
 
 export function SettingsView() {
@@ -86,7 +89,7 @@ export function SettingsView() {
         <div className="setting-row">
           <div className="grow">
             <div className="title">Elsehost runtime</div>
-            {runtime?.source && <div className="desc">{SOURCE[runtime.source]}{runtime.source === 'terminal' && runtime.bundledVersion ? ` (v${runtime.bundledVersion})` : ''}.</div>}
+            {runtime?.source && <div className="desc">{describeSource(runtime)}</div>}
             <div className="desc mono selectable">{runtime?.path ?? runtime?.error ?? 'Looking…'}</div>
           </div>
         </div>
