@@ -169,7 +169,7 @@ function ProjectRow({ project }: { project: Project }) {
         </div>
       </td>
       <td className="narrow">
-        <StatePill state={state} />
+        <StatePill state={state} hostOffline={health === 'offline'} hostName={host?.name} />
       </td>
       <td className="narrow">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -177,7 +177,7 @@ function ProjectRow({ project }: { project: Project }) {
         </span>
       </td>
       <td>
-        <Forwards forwards={status?.plan?.forwards ?? []} running={state === 'running'} hostName={host?.name} />
+        <Forwards forwards={status?.plan?.forwards ?? []} running={state === 'running' && health !== 'offline'} hostName={host?.name} />
       </td>
       <td className="narrow num text-2">{containers.length ? `${running} / ${containers.length}` : '–'}</td>
       <td className="narrow muted">{formatRelative(project.lastStartedAt)}</td>
@@ -315,7 +315,7 @@ export function ProjectDetail({ id }: { id: string }) {
       <div className="page-header">
         <div className="grow">
           <h1>
-            {project.name} <StatePill state={state} />
+            {project.name} <StatePill state={state} hostOffline={hostStatus?.health === 'offline'} hostName={host?.name} />
           </h1>
           <p className="truncate selectable" title={project.path}>
             {project.path}
@@ -348,7 +348,8 @@ export function ProjectDetail({ id }: { id: string }) {
         </Banner>
       )}
       {hostStatus?.health === 'offline' && (
-        <Banner kind="warning" title={`${host?.name} is offline`}>
+        <Banner kind="warning" title={state === 'running' ? `${host?.name} is offline, so ${project.name} can’t be reached` : `${host?.name} is offline`}>
+          {state === 'running' && 'Its sync and ports stay set up and reconnect on their own when the host is back. Stop it to tear them down. '}
           {hostStatus.error}
         </Banner>
       )}
