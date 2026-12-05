@@ -639,3 +639,22 @@ td.nowrap { white-space: nowrap; }
 .run-state.failed { color: var(--red); }
 .run-note { display: flex; gap: 6px; align-items: flex-start; padding: 0 20px 8px; font-size: 12px; color: var(--text-2); }
 .setup-env-args { color: var(--accent-text); }
+
+/* Choosing free ports for taken ones. */
+.taken-ports { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.taken-port { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 140px; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.taken-port:first-child { border-top: 0; }
+.taken-app { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.taken-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.taken-why { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.taken-old { margin: 0; text-decoration: line-through; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.taken-arrow { color: var(--text-3); }
+.taken-new { display: flex; flex-direction: column; gap: 4px; }
+.taken-new .input { width: 100%; text-align: center; font-variant-numeric: tabular-nums; padding-top: 6px; padding-bottom: 6px; }
+.input.invalid, .input.invalid:focus { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+.taken-error { font-size: 11.5px; color: var(--red); line-height: 1.3; }
+.taken-note { font-size: 12px; line-height: 1.4; }
+.modal-body .banner + .taken-ports, .modal-body .banner { margin-bottom: 12px; }
+.port.moved { border-style: dashed; border-color: var(--amber); }
+.moved-note { align-items: center; }
+.moved-note .link-btn { margin-left: auto; white-space: nowrap; }

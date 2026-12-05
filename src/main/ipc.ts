@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electro
 import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
 import { isValidSshTarget } from '@shared/logic'
+import { MIN_MOVED_PORT } from '@shared/ports'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
 import { addToPath, cliStatus, useBundled } from './cli'
@@ -20,6 +21,14 @@ const id = z.string().uuid()
 const sshTarget = z.string().refine(isValidSshTarget, 'Enter an SSH host alias or user@host.')
 const displayName = z.string().trim().min(1).max(80)
 const folder = z.string().min(1).max(4096).refine(isAbsolute, 'Path must be absolute.')
+const port = z.number().int().min(1).max(65535)
+/** Ports to move: each port once, each to its own port, none privileged. */
+const portMoves = z
+  .array(z.object({ port, to: port.min(MIN_MOVED_PORT, `Use a port from ${MIN_MOVED_PORT} to 65535.`) }).strict())
+  .min(1)
+  .max(64)
+  .refine((moves) => new Set(moves.map((move) => move.port)).size === moves.length, 'A port is listed twice.')
+  .refine((moves) => new Set(moves.map((move) => move.to)).size === moves.length, 'Two ports can’t open at the same port.')
 
 function handle<A extends z.ZodTuple>(channel: string, args: A, handler: (...input: z.infer<A>) => unknown): void {
   ipcMain.handle(channel, async (event, ...raw) => {
@@ -179,6 +188,9 @@ export function registerIpc(store: Store, live: Live, configure: Configure): voi
   })
   handle(Channels.projectsStart, z.tuple([id]), (projectId) => live.startProject(findProject(projectId).id))
   handle(Channels.projectsStop, z.tuple([id]), (projectId) => live.stopProject(findProject(projectId).id))
+  handle(Channels.projectsCheckPorts, z.tuple([id]), (projectId) => live.checkPorts(findProject(projectId).id))
+  handle(Channels.projectsMovePorts, z.tuple([id, portMoves]), (projectId, moves) => live.movePorts(findProject(projectId).id, moves))
+  handle(Channels.projectsResetPorts, z.tuple([id]), (projectId) => live.resetPorts(findProject(projectId).id))
   handle(Channels.projectsCreateManifest, z.tuple([folder]), async (path) => {
     await assertWritableProject(path)
     const result = await run(['init'], { cwd: path, timeoutMs: 60_000 })

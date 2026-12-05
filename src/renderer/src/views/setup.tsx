@@ -39,6 +39,8 @@ import { RunControlsProvider, RunEnvironmentNote, RunHeader, RunToggle, useEnvir
 interface SetupCardProps {
   /** The project folder. */
   path: string
+  /** The project, once it's added; ports moved on this computer can be reset then. */
+  projectId?: string
   plan: RuntimePlan
   /** Whether the project is running (changes apply on the next start). */
   running?: boolean
@@ -51,7 +53,7 @@ interface SetupCardProps {
 type Action = 'open' | 'create' | 'eject'
 
 /** Shows how a project runs, from its offload.yml or the draft of one. */
-export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardProps) {
+export function SetupCard({ path, projectId, plan, running, adding, onChanged }: SetupCardProps) {
   const [busy, setBusy] = useState<Action | null>(null)
   const [confirmEject, setConfirmEject] = useState(false)
   const [configuring, setConfiguring] = useState(false)
@@ -184,6 +186,7 @@ export function SetupCard({ path, plan, running, adding, onChanged }: SetupCardP
         <RunControlsProvider value={controls}>
           <div className="setup-section">Services</div>
           {controls && <RunHeader controls={controls} />}
+          {projectId && <MovedPortsNote projectId={projectId} services={manifest.services} running={Boolean(running)} />}
           {plan.registryLogins?.length ? (
             <div className="run-note">
               <KeyRound size={12} /> Your login for {plan.registryLogins.join(', ')} (from your npm configuration) goes to the host for installs only, in a file
@@ -292,6 +295,33 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
   )
 }
 
+/** Ports that open at other numbers on this computer, because theirs were taken, with a way back. */
+function MovedPortsNote({ projectId, services, running }: { projectId: string; services: RuntimeService[]; running: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const moved = services.flatMap((service) => service.ports).filter((port) => port.declared !== undefined)
+  if (moved.length === 0) return null
+  const reset = (): void => {
+    setBusy(true)
+    void api.projects
+      .resetPorts(projectId)
+      .then(() => toast('success', 'Ports reset', running ? 'They open at offload.yml’s ports the next time the project starts.' : 'They open at offload.yml’s ports again.'))
+      .catch((e: unknown) => toast('error', 'Couldn’t reset the ports', cleanError(e)))
+      .finally(() => setBusy(false))
+  }
+  const list = moved.map((port) => `${port.declared} → ${port.local}`).join(', ')
+  return (
+    <div className="run-note moved-note">
+      <ArrowRight size={12} />
+      <span>
+        {moved.length === 1 ? 'A port opens' : `${moved.length} ports open`} at another number on this computer, because {moved.length === 1 ? 'its own was' : 'theirs were'} taken: {list}.
+      </span>
+      <button className="link-btn" disabled={busy} onClick={reset}>
+        {busy ? <Spinner size={11} /> : null} Use offload.yml’s ports
+      </button>
+    </div>
+  )
+}
+
 /** One process of a sandbox: its switch, name, command, and ports, in columns shared with the others. */
 function ProcessRow({ process, enabled }: { process: RuntimeProcess; enabled: boolean }) {
   const controls = useRunControlsContext()
@@ -329,7 +359,8 @@ function PortChips({ ports, name }: { ports: RuntimePortMapping[]; name: string 
     <span className="port-chips">
       {ports.map((port) => {
         const mapped = port.local !== port.container
-        const title = `localhost:${port.local}${mapped ? `, port ${port.container} in the container` : ''}${live ? '. Click to open.' : ''}`
+        const moved = port.declared !== undefined
+        const title = `localhost:${port.local}${moved ? ` (moved from ${port.declared} on this computer, because it was taken)` : ''}${mapped ? `, port ${port.container} in the container` : ''}${live ? '. Click to open.' : ''}`
         const label = (
           <>
             :{port.local}
@@ -342,11 +373,11 @@ function PortChips({ ports, name }: { ports: RuntimePortMapping[]; name: string 
           </>
         )
         return live ? (
-          <button key={port.local} className="port link" title={title} onClick={() => void api.openUrl(`http://localhost:${port.local}`)}>
+          <button key={port.local} className={`port link ${moved ? 'moved' : ''}`} title={title} onClick={() => void api.openUrl(`http://localhost:${port.local}`)}>
             {label}
           </button>
         ) : (
-          <span key={port.local} className="port" title={title}>
+          <span key={port.local} className={`port ${moved ? 'moved' : ''}`} title={title}>
             {label}
           </span>
         )
