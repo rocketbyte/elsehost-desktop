@@ -6,7 +6,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
-import { AUTO_ROUTE, CONNECTION_ID_PATTERN, aliasFor, connectionInUse, hostInputProblem, isValidSshTarget } from '@shared/logic'
+import { ALIAS_PREFIX, AUTO_ROUTE, CONNECTION_ID_PATTERN, aliasFor, connectionInUse, hostInputProblem, isValidSshTarget } from '@shared/logic'
 import { MIN_MOVED_PORT } from '@shared/ports'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
@@ -111,7 +111,8 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
 
   // Hosts ------------------------------------------------------------------
 
-  handle(Channels.hostsSshConfig, z.tuple([]), () => readSshConfigHosts())
+  // Elsehost's own aliases stand for hosts that are already saved.
+  handle(Channels.hostsSshConfig, z.tuple([]), async () => (await readSshConfigHosts()).filter((h) => !h.alias.startsWith(ALIAS_PREFIX)))
   handle(Channels.hostsCheck, z.tuple([sshTarget]), (target) => checkHost(target))
   handle(Channels.hostsAdd, z.tuple([z.object({ sshTarget, name: displayName.optional() })]), (input) => {
     if (store.get().hosts.some((h) => h.connections.some((c) => c.sshTarget === input.sshTarget))) {
