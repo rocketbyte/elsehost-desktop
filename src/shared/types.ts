@@ -365,7 +365,44 @@ export interface SshConfigHost {
 export interface RuntimeInfo {
   path?: string
   version?: string
+  /** Where the runtime the app uses comes from. */
+  source?: 'custom' | 'bundled' | 'terminal'
+  /** The version that ships with the app. */
+  bundledVersion?: string
   error?: string
+}
+
+/**
+ * The terminal's offload command, compared with the app's runtime:
+ * - installed: the same version
+ * - newer: newer (the app uses it too)
+ * - outdated: an older managed copy (replaced at the next start)
+ * - unmanaged: an older binary someone copied there by hand
+ * - other-channel: a development build next to a release, or the other way
+ *   around; they use separate background daemons, so they don't see each
+ *   other's projects
+ * - broken: there, but it doesn't run
+ * - missing: not installed
+ * - unavailable: development builds of the app don't install it
+ */
+export type CliState = 'installed' | 'newer' | 'outdated' | 'unmanaged' | 'other-channel' | 'broken' | 'missing' | 'unavailable'
+
+export interface CliStatus {
+  /** The command the terminal runs (such as ~/.local/bin/offload), and what it links to. */
+  command?: { path: string; target?: string; version?: string }
+  bundledVersion?: string
+  state: CliState
+  /** Whether a new terminal finds commands in binDir. */
+  onPath: boolean
+  binDir: string
+  /** A command that adds binDir to the PATH, when it isn't. */
+  pathHint?: string
+}
+
+/** Open-source notices for the app, its runtime, and Electron. */
+export interface Notices {
+  app: string
+  runtime: string
 }
 
 // ---------------------------------------------------------------------------
@@ -433,6 +470,18 @@ export interface ElsehostApi {
   getLive(): Promise<LiveSnapshot>
   getRuntimeInfo(): Promise<RuntimeInfo>
   getAppVersion(): Promise<string>
+  /** Open-source notices; openChromiumLicenses opens Electron's and Chromium's. */
+  getNotices(): Promise<Notices>
+  openChromiumLicenses(): Promise<void>
+
+  /** The offload command for terminals. */
+  cli: {
+    status(): Promise<CliStatus>
+    /** Installs the app's runtime as the terminal's offload, replacing whatever is there. */
+    install(): Promise<CliStatus>
+    /** Adds the command's folder to the PATH; returns the file that was changed. */
+    addToPath(): Promise<string>
+  }
 
   hosts: {
     sshConfigHosts(): Promise<SshConfigHost[]>
@@ -512,6 +561,11 @@ export const Channels = {
   getLive: 'live:get',
   getRuntimeInfo: 'runtime:info',
   getAppVersion: 'app:version',
+  getNotices: 'app:notices',
+  openChromiumLicenses: 'app:open-chromium-licenses',
+  cliStatus: 'cli:status',
+  cliInstall: 'cli:install',
+  cliAddToPath: 'cli:add-to-path',
   hostsSshConfig: 'hosts:ssh-config',
   hostsCheck: 'hosts:check',
   hostsAdd: 'hosts:add',

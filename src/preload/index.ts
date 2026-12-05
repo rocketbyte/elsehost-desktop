@@ -18,6 +18,13 @@ const api: ElsehostApi = {
   getLive: () => invoke(Channels.getLive),
   getRuntimeInfo: () => invoke(Channels.getRuntimeInfo),
   getAppVersion: () => invoke(Channels.getAppVersion),
+  getNotices: () => invoke(Channels.getNotices),
+  openChromiumLicenses: () => invoke(Channels.openChromiumLicenses),
+  cli: {
+    status: () => invoke(Channels.cliStatus),
+    install: () => invoke(Channels.cliInstall),
+    addToPath: () => invoke(Channels.cliAddToPath)
+  },
   hosts: {
     sshConfigHosts: () => invoke(Channels.hostsSshConfig),
     check: (target) => invoke(Channels.hostsCheck, target),

@@ -11,9 +11,10 @@
 //
 //   node scripts/fetch-runtime.mjs --release [--os mac] [--arch arm64 ...]
 //       Downloads the release bundles for the runtime version pinned in
-//       package.json ("elsehost.runtimeVersion") from the runtime's GitHub
-//       releases and verifies them against the release's SHA256SUMS. Needs
-//       GH_TOKEN or GITHUB_TOKEN with read access to the runtime repository.
+//       package.json ("elsehost.runtimeVersion") from the runtime's public
+//       releases ("elsehost.runtimeRepository", the same bundles people
+//       install the CLI from) and verifies them against the release's
+//       SHA256SUMS. No token is needed.
 //
 //   node scripts/fetch-runtime.mjs --bundle-dir <dir> [--os ...] [--arch ...]
 //       Same as --release, but reads bundles and SHA256SUMS from a local
@@ -99,7 +100,7 @@ async function fromLocalBuild() {
 // ---------------------------------------------------------------------------
 
 const version = values['runtime-version'] ?? pkg.elsehost?.runtimeVersion
-const repository = pkg.elsehost?.runtimeRepository ?? 'rocketbyte/offload-runtime'
+const repository = pkg.elsehost?.runtimeRepository ?? 'rocketbyte/offload-releases'
 const bundleName = (os, arch) => `offload_${GO_OS[os]}_${GO_ARCH[arch]}_v${version}.tar.gz`
 
 function parseChecksums(text) {
@@ -112,16 +113,9 @@ function parseChecksums(text) {
 }
 
 async function githubAsset(name) {
-  const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN
-  if (!token) fail('Set GH_TOKEN or GITHUB_TOKEN to download runtime releases.')
-  const headers = { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' }
-  const release = await fetch(`https://api.github.com/repos/${repository}/releases/tags/v${version}`, {
-    headers: { ...headers, accept: 'application/vnd.github+json' }
-  })
-  if (!release.ok) fail(`Runtime release v${version} not found in ${repository} (HTTP ${release.status}).`)
-  const asset = (await release.json()).assets.find((a) => a.name === name)
-  if (!asset) fail(`Release v${version} has no asset named ${name}.`)
-  const download = await fetch(asset.url, { headers: { ...headers, accept: 'application/octet-stream' } })
+  const url = `https://github.com/${repository}/releases/download/v${version}/${name}`
+  const download = await fetch(url, { redirect: 'follow' })
+  if (download.status === 404) fail(`Runtime release v${version} has no ${name} (${url}). Is v${version} published in ${repository}?`)
   if (!download.ok) fail(`Unable to download ${name} (HTTP ${download.status}).`)
   return Buffer.from(await download.arrayBuffer())
 }
@@ -133,11 +127,12 @@ function tar(cwd, args) {
 }
 
 /**
- * Release bundles carry agents for every platform the runtime supports (over
- * 100 MB). Installers only need agents for the servers people actually run
- * projects on, listed in package.json ("elsehost.agentPlatforms"). A missing
- * agent only matters if someone connects to a server of that platform, and
- * the runtime reports that clearly.
+ * Installers carry agents for the servers people actually run projects on,
+ * listed in package.json ("elsehost.agentPlatforms"). Release bundles are
+ * built with the same list; a bundle with more agents (such as a local
+ * release build of every platform) is slimmed down to it. A missing agent
+ * only matters if someone connects to a server of that platform, and the
+ * runtime reports that clearly.
  */
 async function slimAgents(work, folder) {
   const bundle = join(work, folder, 'offload-agents.tar.gz')
@@ -149,6 +144,8 @@ async function slimAgents(work, folder) {
   const available = new Set(await readdir(join(work, unpacked)))
   const missing = keep.filter((name) => !available.has(name))
   if (missing.length) fail(`The runtime release has no agents for: ${missing.join(', ')}.`)
+  // Release bundles are built with exactly these agents; use them as they are.
+  if (available.size === keep.length) return bundle
   const slim = `${folder}-agents.tar.gz`
   tar(join(work, unpacked), ['-czf', join('..', slim), ...keep])
   return join(work, slim)
