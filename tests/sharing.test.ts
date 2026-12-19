@@ -48,7 +48,8 @@ test('TokenStore keeps tokens encrypted, and lists them without the token', asyn
   assert.ok(!('secret' in saved) && !('fingerprint' in saved))
   const text = await readFile(path, 'utf8')
   assert.ok(!text.includes(token), 'the token is not written in plain text')
-  assert.equal((await stat(path)).mode & 0o777, 0o600)
+  // Windows has no Unix permissions: the file is protected by the user's profile folder, and the token by DPAPI.
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
   assert.deepEqual(await store.list(), [saved])
   assert.equal((await store.reveal(saved.id)).token, token)
   // A second store reads the same file.
