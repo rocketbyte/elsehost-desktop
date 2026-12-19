@@ -52,3 +52,42 @@ export function statusClasses(responses: Record<string, number> | undefined): { 
   }
   return { total, items }
 }
+
+/** What kind of share it is, for people. */
+export function shareKind(share: Pick<RuntimeShare, 'mode' | 'managed'>): string {
+  if (share.mode === 'quick') return 'Quick link'
+  return share.managed ? 'Custom domain' : 'Custom domain · tunnel'
+}
+
+/**
+ * Whether a share can be stopped alone. A custom domain's share whose route
+ * was set in the Cloudflare dashboard stops only with the project's tunnel.
+ */
+export function canStopAlone(share: Pick<RuntimeShare, 'mode' | 'managed'>): boolean {
+  return share.mode === 'quick' || Boolean(share.managed)
+}
+
+/** Shares grouped by the connector that serves them, in the order they're listed. */
+export function connectorsOf(shares: readonly RuntimeShare[]): { connector: string; mode: RuntimeShare['mode']; shares: RuntimeShare[] }[] {
+  const groups = new Map<string, { connector: string; mode: RuntimeShare['mode']; shares: RuntimeShare[] }>()
+  for (const share of shares) {
+    const key = share.connector || share.name
+    const group = groups.get(key) ?? { connector: key, mode: share.mode, shares: [] }
+    group.shares.push(share)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+}
+
+/** The forwarded ports that aren't shared yet. */
+export function unsharedPorts(forwards: readonly RuntimeForward[], shares: readonly RuntimeShare[]): RuntimeForward[] {
+  return forwards.filter((forward) => !shareForPort(shares, forward.localPort))
+}
+
+/** Checks one name under a domain, such as "demo"; returns why it can't be used, if it can't. */
+export function hostLabelProblem(label: string): string | undefined {
+  if (!label) return 'Enter a name.'
+  if (label.length > 63) return 'Use up to 63 characters.'
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label)) return 'Use lowercase letters, digits, and dashes, without a dash at either end.'
+  return undefined
+}

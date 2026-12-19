@@ -24,7 +24,8 @@ export type Dialog =
   | { kind: 'add-host' }
   | { kind: 'add-project'; hostId?: string }
   | { kind: 'taken-ports'; projectId: string; check: PortCheck }
-  | { kind: 'share'; projectId: string; localPort: number }
+  /** Shares one port, or all of the project's without localPort ("Share all"). */
+  | { kind: 'share'; projectId: string; localPort?: number }
   | null
 
 export interface UiState {
@@ -86,7 +87,12 @@ export async function initStore(): Promise<void> {
   }
   api.onShares((shares) => set((s) => ({ shares: { ...s.shares, [shares.projectId]: shares } })))
   void loadSharingSupport()
-  api.onState((next) => set(() => ({ app: next })))
+  api.onState((next) => {
+    const runtimeChanged = next.settings.runtimePath !== state.app.settings.runtimePath
+    set(() => ({ app: next }))
+    // Another runtime may share differently (or not at all).
+    if (runtimeChanged) void loadSharingSupport()
+  })
   api.onHostStatus((status) => set((s) => ({ hosts: { ...s.hosts, [status.hostId]: status } })))
   api.onProjectStatus((status) => set((s) => ({ projects: { ...s.projects, [status.projectId]: status } })))
   api.onActivity(({ source, lines }) => seedLogs(source, lines))

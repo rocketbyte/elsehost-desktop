@@ -3,7 +3,7 @@ import { Check, Copy, Monitor, Moon, Sun, Terminal } from 'lucide-react'
 import type { CliStatus, Notices, RuntimeInfo, ThemePreference } from '@shared/types'
 import { api, attempt, toast, useStore } from '../lib/store'
 import { Banner, Modal, Spinner } from '../components/ui'
-import { TunnelsCard } from './sharing'
+import { CloudflareCard } from './sharing'
 
 const THEMES: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
   { id: 'system', label: 'System', icon: <Monitor size={14} /> },
@@ -80,7 +80,7 @@ export function SettingsView() {
 
       <CommandLineCard onChanged={loadRuntime} />
 
-      <TunnelsCard />
+      <CloudflareCard />
 
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-header">

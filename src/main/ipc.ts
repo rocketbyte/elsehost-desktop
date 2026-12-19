@@ -35,12 +35,26 @@ const hostInput = z
   .strict()
 const folder = z.string().min(1).max(4096).refine(isAbsolute, 'Path must be absolute.')
 const port = z.number().int().min(1).max(65535)
-/** Share names, as the runtime makes them (offload-share-<project>-<service>-<port>). */
-const shareName = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,200}$/, 'Invalid share name.')
+/** Share names, as the runtime makes them: a quick link's connector (offload-share-<project>-<service>-<port>), or a hostname. */
+const shareName = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,252}$/, 'Invalid share name.')
+/** A domain, such as example.com. */
+const domainName = z.string().max(253).regex(/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain.')
+/** One name under a domain, such as "demo". */
+const hostLabel = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, 'Use letters, digits, and dashes for the hostname.')
 const shareInput = z
-  .object({ localPort: port, mode: z.enum(['quick', 'domain']), tokenId: id.optional(), keepHost: z.boolean().optional() })
+  .object({
+    localPorts: z.array(port).min(1).max(64),
+    all: z.boolean(),
+    mode: z.enum(['quick', 'domain']),
+    credentialId: id.optional(),
+    domain: domainName.optional(),
+    hostname: hostLabel.optional(),
+    keepHost: z.boolean().optional()
+  })
   .strict()
-  .refine((input) => input.mode === 'quick' || input.tokenId, 'Choose a Cloudflare tunnel.')
+  .refine((input) => input.mode === 'quick' || input.credentialId, 'Choose a Cloudflare account or tunnel.')
+  .refine((input) => input.all || input.localPorts.length === 1, 'Choose one port to share.')
+const credentialInput = z.object({ kind: z.enum(['account', 'tunnel']), name: z.string().max(200), token: z.string().min(1).max(8192) }).strict()
 const hostToAdd = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ssh'), sshTarget, name: displayName.optional() }).strict(),
   z.object({ kind: z.literal('local'), sshTarget: z.literal(LOCAL_TARGET), name: displayName.optional() }).strict()
@@ -385,8 +399,23 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   )
   handle(Channels.sharesMetrics, z.tuple([id]), (projectId) => shares.metrics(findProject(projectId).id))
   handle(Channels.tokensList, z.tuple([]), () => tokens.list())
-  // A token is accepted, and never given back.
-  handle(Channels.tokensSave, z.tuple([z.object({ name: z.string().max(200), token: z.string().min(1).max(8192) }).strict()]), (input) => tokens.save(input))
+  // A token is accepted, and never given back. An account's token is checked
+  // with Cloudflare (through the runtime) before it's saved.
+  handle(Channels.tokensSave, z.tuple([credentialInput]), async (input) => {
+    if (input.kind === 'tunnel') return tokens.save(input)
+    const token = await tokens.check(input)
+    const domains = await shares.domains(token)
+    if (!domains.length) throw new Error('This API token can’t use any active domain. Give it Zone · DNS · Edit and Zone · Zone · Read for your domain.')
+    if (!domains.some((domain) => domain.tunnels)) {
+      throw new Error(`This API token can’t manage tunnels: give it Account · Cloudflare Tunnel · Edit. (${domains[0]!.problem ?? 'Cloudflare refused.'})`)
+    }
+    return tokens.save(input, domains)
+  })
+  handle(Channels.tokensRefresh, z.tuple([id]), async (credentialId) => {
+    const credential = await tokens.reveal(credentialId)
+    if (credential.kind !== 'account') throw new Error('Only accounts have domains.')
+    return tokens.setDomains(credentialId, await shares.domains(credential.token))
+  })
   handle(Channels.tokensRemove, z.tuple([id]), (tokenId) => tokens.remove(tokenId))
 
   handle(Channels.openUrl, z.tuple([z.string().max(2048)]), async (url) => {

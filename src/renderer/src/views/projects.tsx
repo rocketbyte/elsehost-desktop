@@ -22,7 +22,7 @@ import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '.
 import { LogViewer } from '../components/shell'
 import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, Spinner, StatePill, Tabs } from '../components/ui'
 import { SetupCard } from './setup'
-import { ShareButton, ShareLink, SharingTab, useCanShare, useShares } from './sharing'
+import { ShareAllButton, ShareButton, ShareLink, SharingTab, useCanShare, useShares } from './sharing'
 import { startProject } from '../lib/start'
 import { isManifestInvalid } from '@shared/manifest'
 
@@ -78,6 +78,7 @@ async function removeProject(project: Project, running: boolean): Promise<boolea
 
 function ProjectActions({ project, status }: { project: Project; status?: ProjectStatus }) {
   const state = status?.state ?? 'stopped'
+  const canShare = useCanShare()
   const checking = useStore((s) => Boolean(s.checkingPorts[project.id]))
   const busy = state === 'starting' || state === 'stopping' || checking
   const url = status?.plan?.forwards.find((f) => f.url)?.url
@@ -96,6 +97,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
       <button className="icon-btn" title="Open in browser" aria-label="Open in browser" disabled={state !== 'running' || !url} onClick={() => url && void api.openUrl(url)}>
         <ExternalLink size={15} />
       </button>
+      {canShare && state === 'running' && <ShareAllButton project={project} forwards={status?.plan?.forwards ?? []} compact />}
       <button className="icon-btn" title="Show folder" aria-label="Show folder" onClick={() => void attempt('Couldn’t open the folder', () => api.projects.revealFolder(project.id))}>
         <FolderOpen size={15} />
       </button>
@@ -321,8 +323,8 @@ export function ProjectDetail({ id }: { id: string }) {
           <h1>
             {project.name} <StatePill state={state} hostOffline={hostStatus?.health === 'offline'} hostName={host?.name} />
             {state === 'running' && shares.length > 0 && (
-              <button className="pill violet pill-btn" title="Some ports are on the internet. Show them." onClick={() => setTab('sharing')}>
-                <Globe size={11} /> Shared · {shares.length}
+              <button className="pill violet pill-btn" title="Some ports have public addresses. Show them." onClick={() => setTab('sharing')}>
+                <Globe size={11} /> Public · {shares.length}
               </button>
             )}
           </h1>
@@ -336,6 +338,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <ExternalLink size={15} /> Open
             </button>
           )}
+          {canShare && state === 'running' && <ShareAllButton project={project} forwards={plan?.forwards ?? []} />}
           <button className="btn" onClick={() => void attempt('Couldn’t open the folder', () => api.projects.revealFolder(project.id))}>
             <FolderOpen size={15} /> Folder
           </button>
@@ -446,7 +449,7 @@ export function ProjectDetail({ id }: { id: string }) {
         onChange={setTab}
         tabs={[
           { id: 'containers', label: 'Containers', count: containers.length, icon: <Boxes size={14} /> },
-          ...(canShare ? [{ id: 'sharing' as const, label: 'Sharing', count: state === 'running' && shares.length ? shares.length : undefined, icon: <Globe size={14} /> }] : []),
+          ...(canShare ? [{ id: 'sharing' as const, label: 'Public access', count: state === 'running' && shares.length ? shares.length : undefined, icon: <Globe size={14} /> }] : []),
           { id: 'logs', label: 'Activity', icon: <ScrollText size={14} /> },
           { id: 'config', label: 'Configuration', icon: <Settings2 size={14} /> }
         ]}

@@ -15,7 +15,7 @@ export function Dialogs() {
   if (!dialog) return null
   const close = (): void => openDialog(null)
   if (dialog.kind === 'add-host') return <AddHostDialog onClose={close} />
-  if (dialog.kind === 'share') return <ShareDialog key={`${dialog.projectId}:${dialog.localPort}`} projectId={dialog.projectId} localPort={dialog.localPort} onClose={close} />
+  if (dialog.kind === 'share') return <ShareDialog key={`${dialog.projectId}:${dialog.localPort ?? 'all'}`} projectId={dialog.projectId} localPort={dialog.localPort} onClose={close} />
   if (dialog.kind === 'taken-ports') return <TakenPortsDialog key={dialog.projectId} projectId={dialog.projectId} check={dialog.check} onClose={close} />
   return <AddProjectDialog onClose={close} initialHostId={dialog.hostId} />
 }

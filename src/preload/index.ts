@@ -80,6 +80,7 @@ const api: ElsehostApi = {
   tokens: {
     list: () => invoke(Channels.tokensList),
     save: (input) => invoke(Channels.tokensSave, input),
+    refresh: (id) => invoke(Channels.tokensRefresh, id),
     remove: (id) => invoke(Channels.tokensRemove, id)
   },
   openUrl: (url) => invoke(Channels.openUrl, url),
