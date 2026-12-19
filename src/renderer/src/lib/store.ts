@@ -3,7 +3,7 @@
 // host stats update re-renders only the components that read it.
 
 import { useSyncExternalStore } from 'react'
-import type { AppState, HostStatus, LogLine, PortCheck, ProjectStatus } from '@shared/types'
+import type { AppState, HostStatus, LogLine, PortCheck, ProjectShares, ProjectStatus, SharingSupport } from '@shared/types'
 
 export type Route =
   | { view: 'projects' }
@@ -24,6 +24,8 @@ export type Dialog =
   | { kind: 'add-host' }
   | { kind: 'add-project'; hostId?: string }
   | { kind: 'taken-ports'; projectId: string; check: PortCheck }
+  /** Shares one port, or all of the project's without localPort ("Share all"). */
+  | { kind: 'share'; projectId: string; localPort?: number }
   | null
 
 export interface UiState {
@@ -37,6 +39,10 @@ export interface UiState {
   toasts: Toast[]
   /** Projects whose ports are being checked before they start. */
   checkingPorts: Record<string, boolean>
+  /** Each project's shares on the internet. */
+  shares: Record<string, ProjectShares>
+  /** Whether sharing is possible; unknown until the runtime answers. */
+  sharing?: SharingSupport
 }
 
 const MAX_LOG_LINES = 3000
@@ -76,9 +82,17 @@ export async function initStore(): Promise<void> {
     query: '',
     dialog: null,
     toasts: [],
-    checkingPorts: {}
+    checkingPorts: {},
+    shares: {}
   }
-  api.onState((next) => set(() => ({ app: next })))
+  api.onShares((shares) => set((s) => ({ shares: { ...s.shares, [shares.projectId]: shares } })))
+  void loadSharingSupport()
+  api.onState((next) => {
+    const runtimeChanged = next.settings.runtimePath !== state.app.settings.runtimePath
+    set(() => ({ app: next }))
+    // Another runtime may share differently (or not at all).
+    if (runtimeChanged) void loadSharingSupport()
+  })
   api.onHostStatus((status) => set((s) => ({ hosts: { ...s.hosts, [status.hostId]: status } })))
   api.onProjectStatus((status) => set((s) => ({ projects: { ...s.projects, [status.projectId]: status } })))
   api.onActivity(({ source, lines }) => seedLogs(source, lines))
@@ -122,6 +136,13 @@ export function seedLogs(source: string, lines: LogLine[]): void {
 
 export function clearLogs(source: string): void {
   set((s) => ({ logs: { ...s.logs, [source]: [] } }))
+}
+
+/** Asks the runtime whether it can share (again, after it may have changed). */
+export async function loadSharingSupport(): Promise<SharingSupport | undefined> {
+  const sharing = await api.shares.support().catch(() => undefined)
+  if (sharing) set(() => ({ sharing }))
+  return sharing
 }
 
 export function navigate(route: Route): void {

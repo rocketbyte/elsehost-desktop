@@ -44,7 +44,7 @@
   },
   "homepage": "https://elsehost.com",
   "elsehost": {
-    "runtimeVersion": "0.23.0",
+    "runtimeVersion": "0.24.0",
     "runtimeRepository": "rocketbyte/offload-releases",
     "agentPlatforms": [
       "linux_amd64",

@@ -30,5 +30,5 @@ export async function startProject(project: Project, options: { checkPorts?: boo
     await api.projects.start(project.id)
     return true
   })
-  if (ok) toast('success', `${project.name} is running`, 'Its ports are forwarded to this computer.')
+  if (ok) toast('success', `${project.name} is running`, 'Its ports open on localhost.')
 }

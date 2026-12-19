@@ -320,8 +320,15 @@ export interface HostConnection {
   sshTarget: string
 }
 
+/**
+ * How a host is reached: over SSH, or this computer itself (the runtime's
+ * "local" server), which runs projects with its own Docker.
+ */
+export type HostKind = 'ssh' | 'local'
+
 export interface Host {
   id: string
+  kind: HostKind
   /** Display name, defaulting to the SSH target. */
   name: string
   addedAt: string
@@ -393,7 +400,7 @@ export interface Settings {
 }
 
 export interface AppState {
-  version: 2
+  version: 3
   hosts: Host[]
   projects: Project[]
   settings: Settings
@@ -496,6 +503,8 @@ export interface Notices {
 // ---------------------------------------------------------------------------
 
 export interface AddHostInput {
+  /** "local" adds this computer; its target is the runtime's "local". */
+  kind: HostKind
   sshTarget: string
   name?: string
 }
@@ -640,6 +649,29 @@ export interface ElsehostApi {
     update(patch: Partial<Settings>): Promise<void>
   }
 
+  /** Sharing running apps on the internet through Cloudflare. */
+  shares: {
+    support(): Promise<SharingSupport>
+    /** What was last seen; reading again happens in the background. */
+    get(projectId: string): Promise<ProjectShares>
+    /** Reads the project's shares now. */
+    refresh(projectId: string): Promise<ProjectShares>
+    /** Shares one port, or all of them; ports that couldn't be shared are reported as problems. */
+    start(projectId: string, input: StartShareInput): Promise<ShareResult>
+    /** Stops shares by name, or all of the project's with null. */
+    stop(projectId: string, names: string[] | null): Promise<StopShareResult>
+    metrics(projectId: string): Promise<ShareMetricsEntry[]>
+  }
+
+  /** Cloudflare accounts and tunnels, whose tokens are kept encrypted by the operating system. */
+  tokens: {
+    list(): Promise<CloudflareCredential[]>
+    save(input: SaveCredentialInput): Promise<CloudflareCredential>
+    /** Reads an account's domains again from Cloudflare. */
+    refresh(id: string): Promise<CloudflareCredential>
+    remove(id: string): Promise<void>
+  }
+
   openUrl(url: string): Promise<void>
 
   onState(callback: (state: AppState) => void): Unsubscribe
@@ -652,6 +684,185 @@ export interface ElsehostApi {
   onConfigure(callback: (update: ConfigureUpdate) => void): Unsubscribe
   /** Something the main process reports, such as a host switching connections. */
   onNotice(callback: (notice: AppNotice) => void): Unsubscribe
+  onShares(callback: (shares: ProjectShares) => void): Unsubscribe
+}
+
+// ---------------------------------------------------------------------------
+// Sharing on the internet (offload share)
+// ---------------------------------------------------------------------------
+
+/**
+ * How a port is shared: a temporary quick link (one connector per port), or a
+ * custom domain (one tunnel and connector per project, with a hostname per port).
+ */
+export type ShareMode = 'quick' | 'domain'
+
+export type ShareState = 'starting' | 'live' | 'app-stopped' | 'error'
+
+/** A share, as "offload share list --json" describes it. */
+export interface RuntimeShare {
+  /** A quick link's connector name, or a custom domain's hostname. */
+  name: string
+  /** The connector that serves it: a custom domain's shares have one per project. */
+  connector: string
+  /** A custom domain's public hostname. */
+  hostname?: string
+  /** Offload manages its route and DNS record through a connected Cloudflare account. */
+  managed?: boolean
+  /** The Cloudflare account of a managed share's tunnel. */
+  account?: string
+  /** The Compose service; empty for a custom domain's connector without routes yet. */
+  service: string
+  /** The container port that's shared. */
+  port: number
+  /** The port it's forwarded to on this computer. */
+  localPort?: number
+  mode: ShareMode
+  tunnelId?: string
+  /** Public addresses (https). A quick link has one. */
+  urls: string[]
+  state: ShareState
+  detail?: string
+  startedAt: string
+  /** What listens on the port: an app or a service. */
+  label?: string
+  /** Set by "offload share" when the port was already shared. */
+  existing?: boolean
+}
+
+/** A port that can be shared, as "offload share list --json" describes it. */
+export interface SharePort {
+  label: string
+  service: string
+  port: number
+  localPort: number
+  /** Its default hostname on a custom domain, under the domain: <app>-<project>. */
+  hostLabel: string
+}
+
+/** The output of "offload share list --json". */
+export interface RuntimeShareList {
+  server: string
+  shares: RuntimeShare[]
+  ports?: SharePort[]
+}
+
+/** A connector's metrics, from "offload share metrics --json". */
+export interface ShareMetrics {
+  requests: number
+  errors: number
+  inFlight: number
+  /** Responses by HTTP status code, such as "200". */
+  responses: Record<string, number>
+  /** Connections to Cloudflare's edge. */
+  connections: number
+  /** Edge locations, such as "ord08". */
+  locations: string[]
+  uptimeSeconds: number
+}
+
+export interface ShareMetricsEntry {
+  /** The connector's name (see RuntimeShare.connector). */
+  name: string
+  metrics?: ShareMetrics
+  /** Why the metrics couldn't be read. */
+  error?: string
+}
+
+/** A port being shared now, before the runtime reports it. */
+export interface PendingShare {
+  localPort: number
+  mode: ShareMode
+}
+
+/** A project's shares, as Elsehost last saw them. */
+export interface ProjectShares {
+  projectId: string
+  shares: RuntimeShare[]
+  pending: PendingShare[]
+  /** The ports that can be shared (runtimes before 0.24 don't say). */
+  ports?: SharePort[]
+  /** Why the shares couldn't be read, if they couldn't. */
+  error?: string
+  updatedAt?: string
+}
+
+export interface StartShareInput {
+  /** The forwarded ports to share, as they open on this computer: one, or all of them with all. */
+  localPorts: number[]
+  /** Share every port the project forwards ("Share all"). */
+  all: boolean
+  mode: ShareMode
+  /** The saved Cloudflare account or tunnel to use, for mode "domain". */
+  credentialId?: string
+  /** The account's domain to share on, such as "example.com". */
+  domain?: string
+  /** One port's hostname: one name under the domain, such as "demo". */
+  hostname?: string
+  /** Pass the public hostname to the app as the Host header, instead of the localhost address it sees here. */
+  keepHost?: boolean
+}
+
+/** A port that couldn't be shared. */
+export interface ShareProblem {
+  label: string
+  localPort: number
+  hostname?: string
+  error: string
+}
+
+export interface ShareResult {
+  shares: RuntimeShare[]
+  problems: ShareProblem[]
+}
+
+export interface StopShareResult {
+  stopped: string[]
+  /** Things to know, such as hostnames left in the Cloudflare account. */
+  warnings: string[]
+}
+
+/**
+ * A saved Cloudflare credential: an account (an API token, with which Offload
+ * creates tunnels and DNS records), or a tunnel made in the dashboard (its
+ * tunnel token). The token itself never leaves the main process.
+ */
+export type CredentialKind = 'account' | 'tunnel'
+
+/** A domain an account's API token can share on. */
+export interface CloudflareDomain {
+  name: string
+  accountId: string
+  accountName: string
+  /** The token can manage the account's tunnels. */
+  tunnels: boolean
+  problem?: string
+}
+
+export interface CloudflareCredential {
+  id: string
+  name: string
+  kind: CredentialKind
+  addedAt: string
+  /** A tunnel's id. */
+  tunnelId?: string
+  /** An account's domains, as Cloudflare last reported them. */
+  domains?: CloudflareDomain[]
+}
+
+export interface SaveCredentialInput {
+  kind: CredentialKind
+  name: string
+  /** The token: an API token, or a tunnel token (or the command the dashboard offers to copy). */
+  token: string
+}
+
+/** Whether this runtime and computer can share. */
+export interface SharingSupport {
+  /** The runtime has "offload share". */
+  runtime: boolean
+  /** Tokens can be kept encrypted by the operating system. */
+  secureStorage: boolean
 }
 
 // IPC channel names, kept in one place so main and preload can't drift.
@@ -694,6 +905,16 @@ export const Channels = {
   logsStop: 'logs:stop',
   logsActivity: 'logs:activity',
   settingsUpdate: 'settings:update',
+  sharesSupport: 'shares:support',
+  sharesGet: 'shares:get',
+  sharesRefresh: 'shares:refresh',
+  sharesStart: 'shares:start',
+  sharesStop: 'shares:stop',
+  sharesMetrics: 'shares:metrics',
+  tokensList: 'tokens:list',
+  tokensSave: 'tokens:save',
+  tokensRefresh: 'tokens:refresh',
+  tokensRemove: 'tokens:remove',
   openUrl: 'shell:open-url',
   configureCheck: 'configure:check',
   configureStart: 'configure:start',
@@ -707,5 +928,6 @@ export const Channels = {
   projectStatus: 'event:project-status',
   log: 'event:log',
   activity: 'event:activity',
-  configure: 'event:configure'
+  configure: 'event:configure',
+  shares: 'event:shares'
 } as const

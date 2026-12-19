@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowDown, ArrowUp, Boxes, Clock, Cpu, FolderGit2, Gauge, HardDrive, MemoryStick, Pencil, Plus, RefreshCw, Server, Trash2, Wifi } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Boxes, Clock, Cpu, FolderGit2, Gauge, HardDrive, Laptop, MemoryStick, Pencil, Plus, RefreshCw, Server, Trash2, Wifi } from 'lucide-react'
 import type { Host, HostConnectionInput, HostStatus, RuntimeContainer, SshConfigHost, UpdateHostInput } from '@shared/types'
 import { formatBytes, formatPercent, formatRelative, formatUptime, percentOf } from '@shared/format'
-import { AUTO_ROUTE, MAX_CONNECTIONS, aliasFor, connectionInUse, formatPort, hostInputProblem, isValidSshTarget } from '@shared/logic'
+import { AUTO_ROUTE, MAX_CONNECTIONS, aliasFor, connectionInUse, formatPort, hostInputProblem, isLocalHost, isValidSshTarget } from '@shared/logic'
 import { api, attempt, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, EmptyState, HealthPill, Meter, Modal, Spinner } from '../components/ui'
 import { ContainerTable } from './projects'
@@ -16,13 +16,11 @@ function HostCard({ host }: { host: Host }) {
   return (
     <div className="card host-card" onClick={() => navigate({ view: 'host', id: host.id })} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && navigate({ view: 'host', id: host.id })}>
       <div className="top">
-        <div className="avatar">
-          <Server size={19} />
-        </div>
+        <div className="avatar">{isLocalHost(host) ? <Laptop size={19} /> : <Server size={19} />}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="name truncate">{host.name}</div>
           <div className="meta truncate">
-            {info ? `${info.os} · ${info.arch}` : connectionInUse(host).sshTarget}
+            {info ? `${info.os} · ${info.arch}` : isLocalHost(host) ? 'This computer' : connectionInUse(host).sshTarget}
             {host.connections.length > 1 && ` · ${connectionInUse(host).name}`}
           </div>
         </div>
@@ -89,7 +87,7 @@ export function HostsView() {
       <div className="page-header">
         <div className="grow">
           <h1>Hosts</h1>
-          <p>Machines that run your projects. Elsehost connects with your existing SSH setup.</p>
+          <p>Machines that run your projects: this computer, or any machine Elsehost reaches with your existing SSH setup.</p>
         </div>
         <div className="buttons">
           <button className="btn primary" onClick={() => openDialog({ kind: 'add-host' })}>
@@ -232,7 +230,7 @@ export function HostDetail({ id }: { id: string }) {
           </h1>
           <p>
             {host.connections.length > 1 && <ConnectionSwitch host={host} />}
-            <span className="mono selectable">{connectionInUse(host).sshTarget}</span>
+            {isLocalHost(host) ? <span>Docker on this computer</span> : <span className="mono selectable">{connectionInUse(host).sshTarget}</span>}
             {info && <> · {info.hostname} · updated {formatRelative(status?.updatedAt)}</>}
           </p>
         </div>
@@ -371,8 +369,10 @@ function EditHostDialog({ host, onClose }: { host: Host; onClose: () => void }) 
     void api.hosts.sshConfigHosts().then(setSuggestions)
   }, [])
 
+  const local = isLocalHost(host)
   const input: UpdateHostInput = { name, connections, route }
-  const problem = hostInputProblem(input, others)
+  // This computer has nothing to edit but its name.
+  const problem = local ? (!name.trim() || name.trim().length > 64 ? 'Enter a name of up to 64 characters.' : undefined) : hostInputProblem(input, others)
   const change = (id: string, patch: Partial<HostConnectionInput>): void => {
     setConnections((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)))
     if (patch.sshTarget !== undefined) setChecks(({ [id]: _, ...rest }) => rest)
@@ -416,8 +416,8 @@ function EditHostDialog({ host, onClose }: { host: Host; onClose: () => void }) 
   return (
     <Modal
       title="Edit host"
-      subtitle="How Elsehost shows the host, and the ways to reach it."
-      wide
+      subtitle={local ? 'How Elsehost shows this computer.' : 'How Elsehost shows the host, and the ways to reach it.'}
+      wide={!local}
       onClose={onClose}
       footer={
         <>
@@ -438,6 +438,7 @@ function EditHostDialog({ host, onClose }: { host: Host; onClose: () => void }) 
         <input id="host-name" className="input" value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
       </div>
 
+      {!local && (
       <div className="field">
         <label>Connections</label>
         <span className="hint">
@@ -501,8 +502,9 @@ function EditHostDialog({ host, onClose }: { host: Host; onClose: () => void }) 
           </button>
         </div>
       </div>
+      )}
 
-      {connections.length > 1 && (
+      {!local && connections.length > 1 && (
         <div className="field">
           <label htmlFor="host-route">Use</label>
           <select id="host-route" className="select" value={route} onChange={(e) => setRoute(e.target.value)}>

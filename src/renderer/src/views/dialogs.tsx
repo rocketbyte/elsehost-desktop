@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, FolderOpen, KeyRound, Play, RotateCw, Server } from 'lucide-react'
+import { ArrowRight, Check, FolderOpen, KeyRound, Laptop, Play, RotateCw, Server } from 'lucide-react'
 import type { PortCheck, RuntimePlan, RuntimeReport, SshConfigHost } from '@shared/types'
 import { describeHolder, portLabel, validatePortChoices } from '@shared/ports'
 import { startProject } from '../lib/start'
-import { isValidSshTarget } from '@shared/logic'
+import { LOCAL_TARGET, canBeLocalHost, isLocalHost, isValidSshTarget } from '@shared/logic'
 import { api, cleanError, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, CheckList, Modal, Spinner } from '../components/ui'
 import { SetupCard } from './setup'
+import { ShareDialog } from './sharing'
 import { canStart } from '@shared/manifest'
 
 export function Dialogs() {
@@ -14,6 +15,7 @@ export function Dialogs() {
   if (!dialog) return null
   const close = (): void => openDialog(null)
   if (dialog.kind === 'add-host') return <AddHostDialog onClose={close} />
+  if (dialog.kind === 'share') return <ShareDialog key={`${dialog.projectId}:${dialog.localPort ?? 'all'}`} projectId={dialog.projectId} localPort={dialog.localPort} onClose={close} />
   if (dialog.kind === 'taken-ports') return <TakenPortsDialog key={dialog.projectId} projectId={dialog.projectId} check={dialog.check} onClose={close} />
   return <AddProjectDialog onClose={close} initialHostId={dialog.hostId} />
 }
@@ -137,10 +139,17 @@ function TakenPortsDialog({ projectId, check, onClose }: { projectId: string; ch
 
 // ---------------------------------------------------------------------------
 
+type HostKindChoice = 'ssh' | 'local'
+
 function AddHostDialog({ onClose }: { onClose: () => void }) {
   const saved = useStore((s) => s.app.hosts)
+  // This computer can be a host once, on macOS and Linux.
+  const offerLocal = canBeLocalHost(api.platform) && !saved.some(isLocalHost)
+  const [kind, setKind] = useState<HostKindChoice>('ssh')
   const [suggestions, setSuggestions] = useState<SshConfigHost[]>([])
-  const [target, setTarget] = useState('')
+  const [sshTarget, setTarget] = useState('')
+  const local = kind === 'local'
+  const target = local ? LOCAL_TARGET : sshTarget
   const [name, setName] = useState('')
   const [checking, setChecking] = useState(false)
   const [report, setReport] = useState<RuntimeReport | null>(null)
@@ -151,7 +160,8 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
     void api.hosts.sshConfigHosts().then((hosts) => setSuggestions(hosts.filter((h) => !saved.some((s) => s.connections.some((c) => c.sshTarget === h.alias)))))
   }, [saved])
 
-  const valid = isValidSshTarget(target)
+  const valid = local || isValidSshTarget(target)
+  const where = local ? 'this computer' : target
   const check = async (): Promise<void> => {
     setChecking(true)
     setReport(null)
@@ -167,7 +177,7 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
   const save = async (): Promise<void> => {
     setSaving(true)
     try {
-      const host = await api.hosts.add({ sshTarget: target, name: name.trim() || undefined })
+      const host = await api.hosts.add({ kind, sshTarget: target, name: name.trim() || undefined })
       toast('success', `${host.name} added`, 'Elsehost is now monitoring it.')
       onClose()
       navigate({ view: 'host', id: host.id })
@@ -182,16 +192,27 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
     setReport(null)
     setError(null)
   }
+  const choose = (next: HostKindChoice): void => {
+    setKind(next)
+    setReport(null)
+    setError(null)
+  }
 
   return (
     <Modal
       title="Add a host"
-      subtitle="Any machine you can reach with SSH that runs Docker."
+      subtitle={local ? 'Run projects with the Docker on this computer.' : 'Any machine you can reach with SSH that runs Docker.'}
       onClose={onClose}
       footer={
         <>
           <span className="grow muted" style={{ fontSize: 12 }}>
-            <KeyRound size={12} style={{ verticalAlign: -1 }} /> Uses your SSH keys. Elsehost never stores passwords.
+            {local ? (
+              'No SSH needed: projects sync to ~/offload and run with Docker here.'
+            ) : (
+              <>
+                <KeyRound size={12} style={{ verticalAlign: -1 }} /> Uses your SSH keys. Elsehost never stores passwords.
+              </>
+            )}
           </span>
           <button className="btn" onClick={onClose}>
             Cancel
@@ -211,13 +232,30 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
             </>
           ) : (
             <button className="btn primary" disabled={!valid || checking} onClick={() => void check()}>
-              {checking ? <Spinner /> : <ArrowRight size={15} />} {checking ? 'Checking…' : 'Check connection'}
+              {checking ? <Spinner /> : <ArrowRight size={15} />} {checking ? 'Checking…' : local ? 'Check this computer' : 'Check connection'}
             </button>
           )}
         </>
       }
     >
-      {suggestions.length > 0 && (
+      {offerLocal && (
+        <div className="field">
+          <div className="segmented host-kind" role="radiogroup" aria-label="Where projects run">
+            <button role="radio" aria-checked={!local} className={!local ? 'active' : ''} onClick={() => choose('ssh')}>
+              <Server size={14} /> Another machine
+            </button>
+            <button role="radio" aria-checked={local} className={local ? 'active' : ''} onClick={() => choose('local')}>
+              <Laptop size={14} /> This computer
+            </button>
+          </div>
+        </div>
+      )}
+      {local && (
+        <p className="muted" style={{ marginTop: 0 }}>
+          Projects run in Docker here, the same way they run on a server: start and stop them, watch their containers, and share them on the internet. Their ports open on localhost directly.
+        </p>
+      )}
+      {!local && suggestions.length > 0 && (
         <div className="field">
           <label>From your SSH config</label>
           <div className="chips">
@@ -229,13 +267,14 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       )}
+      {!local && (
       <div className="field">
         <label htmlFor="ssh-target">SSH host</label>
         <input
           id="ssh-target"
           className="input mono"
           placeholder="homelab or user@192.168.1.20"
-          value={target}
+          value={sshTarget}
           spellCheck={false}
           autoCapitalize="off"
           onChange={(e) => select(e.target.value.trim())}
@@ -243,16 +282,17 @@ function AddHostDialog({ onClose }: { onClose: () => void }) {
         />
         <span className="hint">A Host alias from ~/.ssh/config, or user@address. It must log in without a password prompt.</span>
       </div>
+      )}
       <div className="field">
         <label htmlFor="host-display">
           Display name <span className="muted">(optional)</span>
         </label>
-        <input id="host-display" className="input" placeholder={target || 'Home server'} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+        <input id="host-display" className="input" placeholder={local ? 'This computer' : target || 'Home server'} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
       </div>
 
       {checking && (
-        <Banner kind="info" title={`Connecting to ${target}…`}>
-          Checking SSH, platform, Docker, and disk space. This can take a few seconds.
+        <Banner kind="info" title={local ? 'Checking this computer…' : `Connecting to ${where}…`}>
+          {local ? 'Checking Docker, Compose, and disk space.' : 'Checking SSH, platform, Docker, and disk space.'} This can take a few seconds.
         </Banner>
       )}
       {error && <Banner kind="error">{error}</Banner>}
@@ -345,7 +385,7 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
       if (start) {
         api.projects
           .start(project.id)
-          .then(() => toast('success', `${project.name} is running`, 'Its ports are forwarded to this computer.'))
+          .then(() => toast('success', `${project.name} is running`, 'Its ports open on localhost.'))
           .catch((e) => toast('error', `Couldn’t start ${project.name}`, cleanError(e)))
       } else {
         toast('success', `${project.name} added`)

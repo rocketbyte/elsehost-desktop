@@ -9,6 +9,7 @@ const remote: HostConnection = { id: 'remote', name: 'Remote', sshTarget: 'homel
 function host(fields: Partial<Host> = {}): Host {
   return {
     id: 'h1',
+    kind: 'ssh',
     name: 'Homelab',
     addedAt: '2026-12-05T00:00:00Z',
     connections: [lan, remote],

@@ -1,15 +1,18 @@
 // Elsehost main process entry point.
 
-import { app, BrowserWindow, nativeTheme } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, nativeTheme, safeStorage } from 'electron'
 import { Channels, type AppNotice } from '@shared/types'
 import { ensureCli } from './cli'
 import { Configure } from './configure'
 import { registerIpc } from './ipc'
 import { Live } from './live'
 import { Routing } from './routing'
+import { Shares } from './shares'
 import { runJson, setRuntimeOverride } from './runtime'
 import { hardenSessions, registerAppProtocol, registerSchemes } from './security'
 import { Store } from './store'
+import { TokenStore } from './tokens'
 import { startAutoUpdates } from './updater'
 import { createMainWindow } from './window'
 
@@ -44,13 +47,37 @@ async function main(): Promise<void> {
     if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
   }
 
+  // Tunnel tokens are encrypted with the operating system's keys. On Linux
+  // without a keyring, Electron falls back to a fixed key ("basic_text"),
+  // which only obfuscates: tokens aren't saved then.
+  const tokens = new TokenStore(join(app.getPath('userData'), 'tunnel-tokens.json'), {
+    available: () =>
+      safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data)
+  })
+  const shares = new Shares(
+    () => {
+      const states = new Map(live.snapshot().projects.map((p) => [p.projectId, p.state]))
+      return store.get().projects.map((p) => ({ id: p.id, path: p.path, running: states.get(p.id) === 'running' }))
+    },
+    tokens,
+    { changed: (projectShares) => send(Channels.shares, projectShares) }
+  )
   const live = new Live(store, {
     hostStatus: (status) => send(Channels.hostStatus, status),
-    projectStatus: (status) => send(Channels.projectStatus, status),
+    projectStatus: (status) => {
+      send(Channels.projectStatus, status)
+      // Shares start and stop with their project.
+      shares.reconcile()
+    },
     logs: (lines) => send(Channels.log, lines),
     activity: (source, lines) => send(Channels.activity, { source, lines })
   })
-  store.subscribe((state) => send(Channels.stateChanged, state))
+  store.subscribe((state) => {
+    send(Channels.stateChanged, state)
+    shares.reconcile()
+  })
   const configure = new Configure((update) => send(Channels.configure, update))
   const routing = new Routing(store, {
     switched: (host, connection, automatic) =>
@@ -64,15 +91,19 @@ async function main(): Promise<void> {
     },
     failed: (message) => send(Channels.notice, { kind: 'error', title: 'Couldn’t switch connections', message } satisfies AppNotice)
   })
-  registerIpc(store, live, configure, routing)
+  registerIpc(store, live, configure, routing, shares, tokens)
 
   const open = (): void => {
-    window = createMainWindow((visible) => live.setVisible(visible))
+    window = createMainWindow((visible) => {
+      live.setVisible(visible)
+      shares.setVisible(visible)
+    })
     // offload.yml may have been edited in another app.
     window.on('focus', () => live.refreshProjects())
     window.on('closed', () => {
       window = undefined
       live.setVisible(false)
+      shares.setVisible(false)
     })
   }
   open()
@@ -102,6 +133,7 @@ async function main(): Promise<void> {
     if (flushed) return
     event.preventDefault()
     live.stop()
+    shares.stopAll()
     routing.stop()
     configure.cancelAll()
     void store.flush().finally(() => {

@@ -27,6 +27,8 @@ export function childEnv(): NodeJS.ProcessEnv {
       '/opt/homebrew/bin',
       '/usr/local/bin',
       join(homedir(), '.local', 'bin'),
+      // Docker Desktop's own folder, when it doesn't link into /usr/local/bin.
+      join(homedir(), '.docker', 'bin'),
       '/usr/bin',
       '/bin',
       '/usr/sbin',
@@ -173,6 +175,12 @@ export interface RunResult {
 export interface RunOptions {
   cwd?: string
   timeoutMs?: number
+  /**
+   * Written to the command's standard input, which is then closed. Secrets
+   * (such as tunnel tokens) go this way, never in arguments or environment
+   * variables, which other processes on the computer can read.
+   */
+  input?: string
 }
 
 /**
@@ -215,6 +223,10 @@ export function runAt(path: string, args: string[], options: RunOptions): Promis
         resolve({ code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })
       }
     )
+    // Without input, standard input is closed at once, so a command that
+    // would wait for it doesn't.
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(options.input ?? '')
   })
 }
 

@@ -13,6 +13,7 @@ import { app } from 'electron'
 import { z } from 'zod'
 import type { AppState, Settings } from '@shared/types'
 import { AUTO_ROUTE, hostTarget } from '@shared/logic'
+import { STATE_VERSION, migrate } from './migrate'
 
 const settingsSchema = z.object({
   theme: z.enum(['system', 'light', 'dark']).catch('system'),
@@ -28,10 +29,11 @@ const connectionSchema = z.object({
 })
 
 const stateSchema = z.object({
-  version: z.literal(2),
+  version: z.literal(STATE_VERSION),
   hosts: z.array(
     z.object({
       id: z.string(),
+      kind: z.enum(['ssh', 'local']),
       name: z.string(),
       addedAt: z.string(),
       connections: z.array(connectionSchema).min(1),
@@ -57,25 +59,7 @@ const stateSchema = z.object({
 export const DEFAULT_SETTINGS: Settings = { theme: 'system', pollIntervalSeconds: 10 }
 
 function emptyState(): AppState {
-  return { version: 2, hosts: [], projects: [], settings: { ...DEFAULT_SETTINGS } }
-}
-
-/**
- * Upgrades older files. Version 2 gave hosts a list of connections; a
- * version 1 host becomes a host with its target as its only connection.
- */
-export function migrate(raw: unknown): unknown {
-  const state = raw as { version?: number; hosts?: Array<Record<string, unknown>> }
-  if (state?.version === 1) {
-    state.version = 2
-    for (const host of state.hosts ?? []) {
-      const id = randomUUID()
-      host.connections = [{ id, name: String(host.sshTarget), sshTarget: host.sshTarget }]
-      host.route = id
-      host.activeConnectionId = id
-    }
-  }
-  return state
+  return { version: STATE_VERSION, hosts: [], projects: [], settings: { ...DEFAULT_SETTINGS } }
 }
 
 /** Keeps what's derived from a host's connections consistent. */

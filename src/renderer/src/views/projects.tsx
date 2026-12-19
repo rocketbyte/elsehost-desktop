@@ -5,6 +5,7 @@ import {
   FileCode2,
   FolderGit2,
   FolderOpen,
+  Globe,
   Play,
   Plus,
   ScrollText,
@@ -14,12 +15,14 @@ import {
   Trash2
 } from 'lucide-react'
 import type { Project, ProjectStatus, RuntimeContainer, RuntimeForward } from '@shared/types'
-import { composeProjectName, containersForProject } from '@shared/logic'
+import { composeProjectName, containersForProject, isLocalHost } from '@shared/logic'
+import { shareForPort } from '@shared/shares'
 import { formatBytes, formatPercent, formatRelative } from '@shared/format'
 import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '../lib/store'
 import { LogViewer } from '../components/shell'
 import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, Spinner, StatePill, Tabs } from '../components/ui'
 import { SetupCard } from './setup'
+import { ShareAllButton, ShareButton, ShareLink, SharingTab, useCanShare, useShares } from './sharing'
 import { startProject } from '../lib/start'
 import { isManifestInvalid } from '@shared/manifest'
 
@@ -75,6 +78,7 @@ async function removeProject(project: Project, running: boolean): Promise<boolea
 
 function ProjectActions({ project, status }: { project: Project; status?: ProjectStatus }) {
   const state = status?.state ?? 'stopped'
+  const canShare = useCanShare()
   const checking = useStore((s) => Boolean(s.checkingPorts[project.id]))
   const busy = state === 'starting' || state === 'stopping' || checking
   const url = status?.plan?.forwards.find((f) => f.url)?.url
@@ -93,6 +97,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
       <button className="icon-btn" title="Open in browser" aria-label="Open in browser" disabled={state !== 'running' || !url} onClick={() => url && void api.openUrl(url)}>
         <ExternalLink size={15} />
       </button>
+      {canShare && state === 'running' && <ShareAllButton project={project} forwards={status?.plan?.forwards ?? []} compact />}
       <button className="icon-btn" title="Show folder" aria-label="Show folder" onClick={() => void attempt('Couldn’t open the folder', () => api.projects.revealFolder(project.id))}>
         <FolderOpen size={15} />
       </button>
@@ -109,13 +114,13 @@ const INLINE_FORWARDS = 3
  * A project's ports on this computer, on one line: the first few as chips
  * (links while it runs), and how many more, listed in the tooltip.
  */
-function Forwards({ forwards, running, hostName }: { forwards: RuntimeForward[]; running: boolean; hostName?: string }) {
+function Forwards({ forwards, running, hostName, shared }: { forwards: RuntimeForward[]; running: boolean; hostName?: string; shared?: ReadonlySet<number> }) {
   if (!forwards.length) return <span className="muted">–</span>
   const sorted = [...forwards].sort((a, b) => a.localPort - b.localPort)
   const visible = sorted.slice(0, INLINE_FORWARDS)
   const hidden = sorted.slice(INLINE_FORWARDS)
   const describe = (forward: RuntimeForward): string =>
-    `localhost:${forward.localPort} → ${forward.service ?? forward.name}${hostName ? ` (port ${forward.remotePort} on ${hostName})` : ''}`
+    `localhost:${forward.localPort} → ${forward.service ?? forward.name}${hostName ? ` (port ${forward.remotePort} on ${hostName})` : ''}${shared?.has(forward.localPort) ? ', shared on the internet' : ''}`
   return (
     <span className={`forwards ${running ? 'live' : ''}`}>
       {visible.map((forward) =>
@@ -130,6 +135,7 @@ function Forwards({ forwards, running, hostName }: { forwards: RuntimeForward[];
             }}
           >
             :{forward.localPort}
+            {shared?.has(forward.localPort) && <Globe size={11} aria-label="Shared on the internet" />}
           </button>
         ) : (
           <span key={forward.name} className="port" title={describe(forward)}>
@@ -153,6 +159,8 @@ function ProjectRow({ project }: { project: Project }) {
   const { containers } = useProjectRuntime(project, status)
   const running = containers.filter((c) => c.state === 'running').length
   const state = status?.state ?? 'stopped'
+  const { shares } = useShares(project.id)
+  const shared = useMemo(() => new Set(shares.flatMap((s) => (s.localPort ? [s.localPort] : []))), [shares])
 
   return (
     <tr className="clickable" onClick={() => navigate({ view: 'project', id: project.id })}>
@@ -171,7 +179,7 @@ function ProjectRow({ project }: { project: Project }) {
         </span>
       </td>
       <td>
-        <Forwards forwards={status?.plan?.forwards ?? []} running={state === 'running' && health !== 'offline'} hostName={host?.name} />
+        <Forwards forwards={status?.plan?.forwards ?? []} running={state === 'running' && health !== 'offline'} hostName={isLocalHost(host) ? undefined : host?.name} shared={shared} />
       </td>
       <td className="narrow num text-2">{containers.length ? `${running} / ${containers.length}` : '–'}</td>
       <td className="narrow muted">{formatRelative(project.lastStartedAt)}</td>
@@ -214,7 +222,7 @@ export function ProjectsView() {
                 </button>
               }
             >
-              A host is any machine you can reach over SSH and that runs Docker: a home server, a spare PC, or a cloud VM.
+              A host is where your projects run: this computer, or any machine with Docker you can reach over SSH, such as a home server, a spare PC, or a cloud VM.
             </EmptyState>
           ) : (
             <EmptyState
@@ -265,7 +273,7 @@ export function ProjectsView() {
 
 // ---------------------------------------------------------------------------
 
-type ProjectTab = 'containers' | 'logs' | 'config'
+type ProjectTab = 'containers' | 'sharing' | 'logs' | 'config'
 
 export function ProjectDetail({ id }: { id: string }) {
   const project = useStore((s) => s.app.projects.find((p) => p.id === id))
@@ -275,6 +283,9 @@ export function ProjectDetail({ id }: { id: string }) {
   const checking = useStore((s) => Boolean(s.checkingPorts[id]))
   const [tab, setTab] = useState<ProjectTab>('containers')
   const { containers, forwarded } = useProjectRuntime(project, status)
+  const { shares, pending } = useShares(id)
+  const canShare = useCanShare()
+  const local = isLocalHost(host)
 
   // Load the project's activity: the main process keeps its history, from the
   // app and from terminals, and new lines arrive as they're written.
@@ -311,6 +322,11 @@ export function ProjectDetail({ id }: { id: string }) {
         <div className="grow">
           <h1>
             {project.name} <StatePill state={state} hostOffline={hostStatus?.health === 'offline'} hostName={host?.name} />
+            {state === 'running' && shares.length > 0 && (
+              <button className="pill violet pill-btn" title="Some ports have public addresses. Show them." onClick={() => setTab('sharing')}>
+                <Globe size={11} /> Public · {shares.length}
+              </button>
+            )}
           </h1>
           <p className="truncate selectable" title={project.path}>
             {project.path}
@@ -322,6 +338,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <ExternalLink size={15} /> Open
             </button>
           )}
+          {canShare && state === 'running' && <ShareAllButton project={project} forwards={plan?.forwards ?? []} />}
           <button className="btn" onClick={() => void attempt('Couldn’t open the folder', () => api.projects.revealFolder(project.id))}>
             <FolderOpen size={15} /> Folder
           </button>
@@ -365,7 +382,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <a onClick={() => host && navigate({ view: 'host', id: host.id })}>{host?.name ?? 'Unknown'}</a>
             </span>
           </div>
-          <div className="sub">{hostStatus?.info ? `${hostStatus.info.os} · ${hostStatus.info.connectMs} ms` : host?.sshTarget}</div>
+          <div className="sub">{hostStatus?.info ? (local ? hostStatus.info.os : `${hostStatus.info.os} · ${hostStatus.info.connectMs} ms`) : local ? 'This computer' : host?.sshTarget}</div>
         </div>
         <div className="card stat">
           <div className="label">
@@ -385,27 +402,44 @@ export function ProjectDetail({ id }: { id: string }) {
         </div>
         <div className="card stat">
           <div className="label">
-            <ExternalLink size={14} /> On this computer
+            <ExternalLink size={14} /> Open at
           </div>
-          <div style={{ marginTop: 8 }}>
+          <div className="port-list">
             {plan?.forwards.length ? (
-              plan.forwards.map((forward) =>
-                state === 'running' && forward.url ? (
-                  <button key={forward.name} className="port link" onClick={() => void api.openUrl(forward.url!)}>
-                    localhost:{forward.localPort}
-                  </button>
-                ) : (
-                  <span key={forward.name} className="port">
-                    localhost:{forward.localPort}
-                  </span>
+              plan.forwards.map((forward) => {
+                const share = state === 'running' ? shareForPort(shares, forward.localPort) : undefined
+                return (
+                  <div className="port-line" key={forward.name}>
+                    {state === 'running' && forward.url ? (
+                      <button className="port link" title={forward.service ?? forward.name} onClick={() => void api.openUrl(forward.url!)}>
+                        localhost:{forward.localPort}
+                      </button>
+                    ) : (
+                      <span className="port" title={forward.service ?? forward.name}>
+                        localhost:{forward.localPort}
+                      </span>
+                    )}
+                    {canShare && state === 'running' &&
+                      (share ? (
+                        <ShareLink project={project} share={share} compact />
+                      ) : (
+                        <ShareButton projectId={project.id} localPort={forward.localPort} pending={pending.includes(forward.localPort)} />
+                      ))}
+                  </div>
                 )
-              )
+              })
             ) : (
               <span className="muted">No forwarded ports</span>
             )}
           </div>
           <div className="sub" style={{ marginTop: 6 }}>
-            {state === 'running' ? 'Forwarded over SSH' : 'Available once started'}
+            {state !== 'running'
+              ? 'Available once started'
+              : shares.length
+                ? `${shares.length} shared on the internet`
+                : local
+                  ? 'Published on this computer'
+                  : 'Forwarded over SSH'}
           </div>
         </div>
       </div>
@@ -415,6 +449,7 @@ export function ProjectDetail({ id }: { id: string }) {
         onChange={setTab}
         tabs={[
           { id: 'containers', label: 'Containers', count: containers.length, icon: <Boxes size={14} /> },
+          ...(canShare ? [{ id: 'sharing' as const, label: 'Public access', count: state === 'running' && shares.length ? shares.length : undefined, icon: <Globe size={14} /> }] : []),
           { id: 'logs', label: 'Activity', icon: <ScrollText size={14} /> },
           { id: 'config', label: 'Configuration', icon: <Settings2 size={14} /> }
         ]}
@@ -428,6 +463,7 @@ export function ProjectDetail({ id }: { id: string }) {
           empty={state === 'running' ? 'No containers found for this project yet.' : 'Start the project to create its containers.'}
         />
       )}
+      {tab === 'sharing' && canShare && <SharingTab project={project} forwards={plan?.forwards ?? []} running={state === 'running'} />}
       {tab === 'logs' && (
         <LogViewer source={`project:${project.id}`} tall placeholder="Start or stop the project, here or with offload in a terminal, to see its output here." />
       )}
@@ -459,11 +495,11 @@ export function ProjectDetail({ id }: { id: string }) {
                 )}
                 <dt>Runs on</dt>
                 <dd>
-                  {host?.name} <span className="muted">({host?.sshTarget})</span>
+                  {host?.name} {!local && <span className="muted">({host?.sshTarget})</span>}
                 </dd>
                 {plan?.remoteDirectory && (
                   <>
-                    <dt>Remote folder</dt>
+                    <dt>{local ? 'Runs from' : 'Remote folder'}</dt>
                     <dd className="mono">{plan.remoteDirectory}</dd>
                   </>
                 )}

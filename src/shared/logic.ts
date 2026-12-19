@@ -13,7 +13,23 @@ export const SSH_TARGET_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._@:-]{0,252}$/
 export const CONTAINER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/
 
 export function isValidSshTarget(target: string): boolean {
-  return SSH_TARGET_PATTERN.test(target)
+  return SSH_TARGET_PATTERN.test(target) && target !== LOCAL_TARGET
+}
+
+/**
+ * The runtime's name for this computer as a server. It's reserved: an SSH
+ * alias of the same name can't be a host's connection.
+ */
+export const LOCAL_TARGET = 'local'
+
+/** Whether a host is this computer, which runs projects with its own Docker. */
+export function isLocalHost(host: Pick<Host, 'kind'> | undefined): boolean {
+  return host?.kind === 'local'
+}
+
+/** The platforms where this computer can be a host. */
+export function canBeLocalHost(platform: string): boolean {
+  return platform === 'darwin' || platform === 'linux'
 }
 
 /** A host route that uses the first connection that answers, in the host's order. */
@@ -80,6 +96,7 @@ export function hostInputProblem(input: UpdateHostInput, otherHosts: readonly Ho
     if (!label || label.length > 32) return 'Give each connection a name of up to 32 characters.'
     if (names.has(label.toLowerCase())) return `Two connections are named “${label}”.`
     names.add(label.toLowerCase())
+    if (connection.sshTarget === LOCAL_TARGET) return `“${LOCAL_TARGET}” stands for this computer; add it as This computer instead.`
     if (!isValidSshTarget(connection.sshTarget)) return `“${connection.sshTarget}” isn’t an SSH host alias or user@host.`
     if (connection.sshTarget.startsWith(ALIAS_PREFIX)) return `“${connection.sshTarget}” is an alias Elsehost defines; use the host’s own SSH alias or address.`
     if (targets.has(connection.sshTarget)) return `“${connection.sshTarget}” is listed twice.`
