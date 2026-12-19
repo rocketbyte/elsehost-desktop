@@ -78,6 +78,8 @@ export interface RuntimeReport {
 export interface RuntimeForward {
   name: string
   service?: string
+  /** What listens on the port: the app's process in a sandbox, or the service. */
+  label?: string
   localPort: number
   remotePort: number
   url?: string

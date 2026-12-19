@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react'
 import type { HostHealth, ProjectRunState, RuntimeCheck, RuntimeContainer } from '@shared/types'
 import { formatPort } from '@shared/logic'
-import { api } from '../lib/store'
+import { openLocalPort } from '../lib/open'
 
 /** The app mark: a location pin holding a terminal prompt (see build/icon.svg). */
 export function Logo({ size = 22 }: { size?: number }) {
@@ -198,7 +198,7 @@ export function Ports({ container, forwarded }: { container: RuntimeContainer; f
               title={`Forwarded to this computer at localhost:${local}`}
               onClick={(event) => {
                 event.stopPropagation()
-                void api.openUrl(`http://localhost:${local}`)
+                openLocalPort(local)
               }}
             >
               localhost:{local}

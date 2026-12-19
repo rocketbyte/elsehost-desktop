@@ -22,7 +22,9 @@ import { api, attempt, navigate, openDialog, seedLogs, toast, useStore } from '.
 import { LogViewer } from '../components/shell'
 import { Banner, ContainerStatePill, EmptyState, HealthDot, Ports, Spinner, StatePill, Tabs } from '../components/ui'
 import { SetupCard } from './setup'
-import { ShareAllButton, ShareButton, ShareLink, SharingTab, useCanShare, useShares } from './sharing'
+import { openForward, primaryForward } from '../lib/open'
+import { LocalLink, ShareAllButton, ShareButton, ShareLink, SharingTab, useCanShare, useShares } from './sharing'
+import { forwardLabel } from '@shared/ports'
 import { startProject } from '../lib/start'
 import { isManifestInvalid } from '@shared/manifest'
 
@@ -81,7 +83,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
   const canShare = useCanShare()
   const checking = useStore((s) => Boolean(s.checkingPorts[project.id]))
   const busy = state === 'starting' || state === 'stopping' || checking
-  const url = status?.plan?.forwards.find((f) => f.url)?.url
+  const primary = primaryForward(status?.plan?.forwards)
   const startBlocked = isManifestInvalid(status?.plan)
   return (
     <span onClick={(event) => event.stopPropagation()}>
@@ -94,7 +96,13 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
           {checking ? <Spinner size={14} /> : <Play size={16} />}
         </button>
       )}
-      <button className="icon-btn" title="Open in browser" aria-label="Open in browser" disabled={state !== 'running' || !url} onClick={() => url && void api.openUrl(url)}>
+      <button
+        className="icon-btn"
+        title={primary ? `Open ${forwardLabel(primary)} in the browser` : 'Open in browser'}
+        aria-label="Open in browser"
+        disabled={state !== 'running' || !primary}
+        onClick={() => primary && openForward(primary)}
+      >
         <ExternalLink size={15} />
       </button>
       {canShare && state === 'running' && <ShareAllButton project={project} forwards={status?.plan?.forwards ?? []} compact />}
@@ -120,7 +128,7 @@ function Forwards({ forwards, running, hostName, shared }: { forwards: RuntimeFo
   const visible = sorted.slice(0, INLINE_FORWARDS)
   const hidden = sorted.slice(INLINE_FORWARDS)
   const describe = (forward: RuntimeForward): string =>
-    `localhost:${forward.localPort} → ${forward.service ?? forward.name}${hostName ? ` (port ${forward.remotePort} on ${hostName})` : ''}${shared?.has(forward.localPort) ? ', shared on the internet' : ''}`
+    `${forwardLabel(forward)} at localhost:${forward.localPort}${hostName ? ` (port ${forward.remotePort} on ${hostName})` : ''}${shared?.has(forward.localPort) ? ', shared on the internet' : ''}`
   return (
     <span className={`forwards ${running ? 'live' : ''}`}>
       {visible.map((forward) =>
@@ -131,7 +139,7 @@ function Forwards({ forwards, running, hostName, shared }: { forwards: RuntimeFo
             title={`Open ${describe(forward)}`}
             onClick={(event) => {
               event.stopPropagation()
-              void api.openUrl(forward.url!)
+              openForward(forward)
             }}
           >
             :{forward.localPort}
@@ -308,7 +316,7 @@ export function ProjectDetail({ id }: { id: string }) {
   const state = status?.state ?? 'stopped'
   const busy = state === 'starting' || state === 'stopping' || checking
   const plan = status?.plan
-  const url = plan?.forwards.find((f) => f.url)?.url
+  const primary = primaryForward(plan?.forwards)
   const startBlocked = isManifestInvalid(plan)
 
   return (
@@ -333,8 +341,8 @@ export function ProjectDetail({ id }: { id: string }) {
           </p>
         </div>
         <div className="buttons">
-          {state === 'running' && url && (
-            <button className="btn" onClick={() => void api.openUrl(url)}>
+          {state === 'running' && primary && (
+            <button className="btn" title={`Open ${forwardLabel(primary)} in the browser`} onClick={() => openForward(primary)}>
               <ExternalLink size={15} /> Open
             </button>
           )}
@@ -410,15 +418,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 const share = state === 'running' ? shareForPort(shares, forward.localPort) : undefined
                 return (
                   <div className="port-line" key={forward.name}>
-                    {state === 'running' && forward.url ? (
-                      <button className="port link" title={forward.service ?? forward.name} onClick={() => void api.openUrl(forward.url!)}>
-                        localhost:{forward.localPort}
-                      </button>
-                    ) : (
-                      <span className="port" title={forward.service ?? forward.name}>
-                        localhost:{forward.localPort}
-                      </span>
-                    )}
+                    <LocalLink forward={forward} running={state === 'running'} />
                     {canShare && state === 'running' &&
                       (share ? (
                         <ShareLink project={project} share={share} compact />
@@ -517,7 +517,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <table>
                 <thead>
                   <tr>
-                    <th>Service</th>
+                    <th>App</th>
                     <th>This computer</th>
                     <th>Host</th>
                   </tr>
@@ -525,7 +525,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 <tbody>
                   {plan.forwards.map((forward) => (
                     <tr key={forward.name}>
-                      <td>{forward.service ?? forward.name}</td>
+                      <td>{forwardLabel(forward)}</td>
                       <td className="mono">localhost:{forward.localPort}</td>
                       <td className="mono">
                         {host?.name}:{forward.remotePort}
