@@ -33,7 +33,7 @@ import type {
   RuntimeHostInfo,
   RuntimePlan
 } from '@shared/types'
-import { computeHealth, isValidContainerName } from '@shared/logic'
+import { computeHealth, isLocalHost, isValidContainerName } from '@shared/logic'
 import { ACTIVITY_FILE, ELSEHOST_CLIENT, describeEntry, isRunEnd, isRunStart, processOfRun, splitActivity, transitionOf } from '@shared/activity'
 import { childEnv, run, runJson, runStreaming, streamProcess } from './runtime'
 import type { Store } from './store'
@@ -595,18 +595,16 @@ export class Live {
     if (lines?.length) this.events.activity(source, lines)
   }
 
-  /** Streams a container's logs over SSH until stopped. */
+  /** Streams a container's logs (over SSH, unless it runs on this computer) until stopped. */
   followContainer(hostId: string, containerName: string): string {
     const host = this.host(hostId)
     if (!host) throw new Error('Unknown host.')
     if (!isValidContainerName(containerName)) throw new Error('Invalid container name.')
     const source = `container:${hostId}:${containerName}`
     this.stopFollowing(source)
-    const child = spawn(
-      'ssh',
-      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '--', host.sshTarget, 'docker', 'logs', '--follow', '--tail', '500', containerName],
-      { env: childEnv(), windowsHide: true }
-    )
+    const logs = ['docker', 'logs', '--follow', '--tail', '500', containerName]
+    const [command, ...args] = isLocalHost(host) ? logs : ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '--', host.sshTarget, ...logs]
+    const child = spawn(command!, args, { env: childEnv(), windowsHide: true })
     this.followers.set(source, child)
     this.log(source, 'system', `Following logs for ${containerName} on ${host.name}…`)
     streamProcess(child, { onLine: (line, stream) => this.log(source, stream, line) })

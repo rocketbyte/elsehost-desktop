@@ -2,7 +2,7 @@
 // small, typed API; the renderer never gets ipcRenderer or Node APIs.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { Channels, type AppNotice, type ConfigureUpdate, type ElsehostApi, type LogLine } from '../shared/types'
+import { Channels, type AppNotice, type ConfigureUpdate, type ElsehostApi, type LogLine, type ProjectShares } from '../shared/types'
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args)
 
@@ -69,6 +69,19 @@ const api: ElsehostApi = {
   settings: {
     update: (patch) => invoke(Channels.settingsUpdate, patch)
   },
+  shares: {
+    support: () => invoke(Channels.sharesSupport),
+    get: (projectId) => invoke(Channels.sharesGet, projectId),
+    refresh: (projectId) => invoke(Channels.sharesRefresh, projectId),
+    start: (projectId, input) => invoke(Channels.sharesStart, projectId, input),
+    stop: (projectId, names) => invoke(Channels.sharesStop, projectId, names),
+    metrics: (projectId) => invoke(Channels.sharesMetrics, projectId)
+  },
+  tokens: {
+    list: () => invoke(Channels.tokensList),
+    save: (input) => invoke(Channels.tokensSave, input),
+    remove: (id) => invoke(Channels.tokensRemove, id)
+  },
   openUrl: (url) => invoke(Channels.openUrl, url),
   onState: (callback) => subscribe(Channels.stateChanged, callback),
   onHostStatus: (callback) => subscribe(Channels.hostStatus, callback),
@@ -76,7 +89,8 @@ const api: ElsehostApi = {
   onLog: (callback) => subscribe<LogLine[]>(Channels.log, callback),
   onActivity: (callback) => subscribe<{ source: string; lines: LogLine[] }>(Channels.activity, callback),
   onConfigure: (callback) => subscribe<ConfigureUpdate>(Channels.configure, callback),
-  onNotice: (callback) => subscribe<AppNotice>(Channels.notice, callback)
+  onNotice: (callback) => subscribe<AppNotice>(Channels.notice, callback),
+  onShares: (callback) => subscribe<ProjectShares>(Channels.shares, callback)
 }
 
 contextBridge.exposeInMainWorld('elsehost', api)

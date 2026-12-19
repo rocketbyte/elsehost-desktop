@@ -320,8 +320,15 @@ export interface HostConnection {
   sshTarget: string
 }
 
+/**
+ * How a host is reached: over SSH, or this computer itself (the runtime's
+ * "local" server), which runs projects with its own Docker.
+ */
+export type HostKind = 'ssh' | 'local'
+
 export interface Host {
   id: string
+  kind: HostKind
   /** Display name, defaulting to the SSH target. */
   name: string
   addedAt: string
@@ -393,7 +400,7 @@ export interface Settings {
 }
 
 export interface AppState {
-  version: 2
+  version: 3
   hosts: Host[]
   projects: Project[]
   settings: Settings
@@ -496,6 +503,8 @@ export interface Notices {
 // ---------------------------------------------------------------------------
 
 export interface AddHostInput {
+  /** "local" adds this computer; its target is the runtime's "local". */
+  kind: HostKind
   sshTarget: string
   name?: string
 }
@@ -640,6 +649,26 @@ export interface ElsehostApi {
     update(patch: Partial<Settings>): Promise<void>
   }
 
+  /** Sharing running apps on the internet through Cloudflare. */
+  shares: {
+    support(): Promise<SharingSupport>
+    /** What was last seen; reading again happens in the background. */
+    get(projectId: string): Promise<ProjectShares>
+    /** Reads the project's shares now. */
+    refresh(projectId: string): Promise<ProjectShares>
+    start(projectId: string, input: StartShareInput): Promise<RuntimeShare>
+    /** Stops shares by name, or all of the project's with null. */
+    stop(projectId: string, names: string[] | null): Promise<void>
+    metrics(projectId: string): Promise<ShareMetricsEntry[]>
+  }
+
+  /** Cloudflare tunnel tokens, kept encrypted by the operating system. */
+  tokens: {
+    list(): Promise<TunnelToken[]>
+    save(input: SaveTokenInput): Promise<TunnelToken>
+    remove(id: string): Promise<void>
+  }
+
   openUrl(url: string): Promise<void>
 
   onState(callback: (state: AppState) => void): Unsubscribe
@@ -652,6 +681,110 @@ export interface ElsehostApi {
   onConfigure(callback: (update: ConfigureUpdate) => void): Unsubscribe
   /** Something the main process reports, such as a host switching connections. */
   onNotice(callback: (notice: AppNotice) => void): Unsubscribe
+  onShares(callback: (shares: ProjectShares) => void): Unsubscribe
+}
+
+// ---------------------------------------------------------------------------
+// Sharing on the internet (offload share)
+// ---------------------------------------------------------------------------
+
+/** How a port is shared: a temporary quick link, or the developer's own Cloudflare tunnel. */
+export type ShareMode = 'quick' | 'domain'
+
+export type ShareState = 'starting' | 'live' | 'app-stopped' | 'error'
+
+/** A share, as "offload share list --json" describes it. */
+export interface RuntimeShare {
+  name: string
+  service: string
+  /** The container port that's shared. */
+  port: number
+  /** The port it's forwarded to on this computer. */
+  localPort?: number
+  mode: ShareMode
+  tunnelId?: string
+  /** Public addresses (https). A quick link has one. */
+  urls: string[]
+  state: ShareState
+  detail?: string
+  startedAt: string
+  /** What listens on the port: an app or a service. */
+  label?: string
+  /** Set by "offload share" when the port was already shared. */
+  existing?: boolean
+}
+
+/** The output of "offload share list --json". */
+export interface RuntimeShareList {
+  server: string
+  shares: RuntimeShare[]
+}
+
+/** A connector's metrics, from "offload share metrics --json". */
+export interface ShareMetrics {
+  requests: number
+  errors: number
+  inFlight: number
+  /** Responses by HTTP status code, such as "200". */
+  responses: Record<string, number>
+  /** Connections to Cloudflare's edge. */
+  connections: number
+  /** Edge locations, such as "ord08". */
+  locations: string[]
+  uptimeSeconds: number
+}
+
+export interface ShareMetricsEntry {
+  name: string
+  metrics?: ShareMetrics
+  /** Why the metrics couldn't be read. */
+  error?: string
+}
+
+/** A port being shared now, before the runtime reports it. */
+export interface PendingShare {
+  localPort: number
+  mode: ShareMode
+}
+
+/** A project's shares, as Elsehost last saw them. */
+export interface ProjectShares {
+  projectId: string
+  shares: RuntimeShare[]
+  pending: PendingShare[]
+  /** Why the shares couldn't be read, if they couldn't. */
+  error?: string
+  updatedAt?: string
+}
+
+export interface StartShareInput {
+  /** The forwarded port to share, as it opens on this computer. */
+  localPort: number
+  mode: ShareMode
+  /** The saved tunnel token to use, for mode "domain". */
+  tokenId?: string
+}
+
+/** A saved Cloudflare tunnel token. The token itself never leaves the main process. */
+export interface TunnelToken {
+  id: string
+  name: string
+  tunnelId: string
+  addedAt: string
+}
+
+export interface SaveTokenInput {
+  name: string
+  /** The token, or the command the Cloudflare dashboard offers to copy. */
+  token: string
+}
+
+/** Whether this runtime and computer can share. */
+export interface SharingSupport {
+  /** The runtime has "offload share". */
+  runtime: boolean
+  /** Tokens can be kept encrypted by the operating system. */
+  secureStorage: boolean
 }
 
 // IPC channel names, kept in one place so main and preload can't drift.
@@ -694,6 +827,15 @@ export const Channels = {
   logsStop: 'logs:stop',
   logsActivity: 'logs:activity',
   settingsUpdate: 'settings:update',
+  sharesSupport: 'shares:support',
+  sharesGet: 'shares:get',
+  sharesRefresh: 'shares:refresh',
+  sharesStart: 'shares:start',
+  sharesStop: 'shares:stop',
+  sharesMetrics: 'shares:metrics',
+  tokensList: 'tokens:list',
+  tokensSave: 'tokens:save',
+  tokensRemove: 'tokens:remove',
   openUrl: 'shell:open-url',
   configureCheck: 'configure:check',
   configureStart: 'configure:start',
@@ -707,5 +849,6 @@ export const Channels = {
   projectStatus: 'event:project-status',
   log: 'event:log',
   activity: 'event:activity',
-  configure: 'event:configure'
+  configure: 'event:configure',
+  shares: 'event:shares'
 } as const

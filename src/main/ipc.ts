@@ -6,7 +6,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
-import { ALIAS_PREFIX, AUTO_ROUTE, CONNECTION_ID_PATTERN, aliasFor, connectionInUse, hostInputProblem, isValidSshTarget } from '@shared/logic'
+import { ALIAS_PREFIX, AUTO_ROUTE, CONNECTION_ID_PATTERN, LOCAL_TARGET, aliasFor, canBeLocalHost, connectionInUse, hostInputProblem, isLocalHost, isValidSshTarget } from '@shared/logic'
 import { MIN_MOVED_PORT } from '@shared/ports'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
@@ -16,10 +16,14 @@ import { currentRuntime, run, runJson, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
 import { readSshConfigHosts } from './sshconfig'
 import type { Routing } from './routing'
+import type { Shares } from './shares'
 import type { Store } from './store'
+import type { TokenStore } from './tokens'
 
 const id = z.string().uuid()
 const sshTarget = z.string().refine(isValidSshTarget, 'Enter an SSH host alias or user@host.')
+/** What can be checked: an SSH host, or this computer. */
+const checkTarget = z.union([sshTarget, z.literal(LOCAL_TARGET)])
 const displayName = z.string().trim().min(1).max(80)
 const route = z.string().regex(CONNECTION_ID_PATTERN)
 const hostInput = z
@@ -31,6 +35,16 @@ const hostInput = z
   .strict()
 const folder = z.string().min(1).max(4096).refine(isAbsolute, 'Path must be absolute.')
 const port = z.number().int().min(1).max(65535)
+/** Share names, as the runtime makes them (offload-share-<project>-<service>-<port>). */
+const shareName = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,200}$/, 'Invalid share name.')
+const shareInput = z
+  .object({ localPort: port, mode: z.enum(['quick', 'domain']), tokenId: id.optional() })
+  .strict()
+  .refine((input) => input.mode === 'quick' || input.tokenId, 'Choose a Cloudflare tunnel.')
+const hostToAdd = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('ssh'), sshTarget, name: displayName.optional() }).strict(),
+  z.object({ kind: z.literal('local'), sshTarget: z.literal(LOCAL_TARGET), name: displayName.optional() }).strict()
+])
 /** Ports to move: each port once, each to its own port, none privileged. */
 const portMoves = z
   .array(z.object({ port, to: port.min(MIN_MOVED_PORT, `Use a port from ${MIN_MOVED_PORT} to 65535.`) }).strict())
@@ -53,7 +67,7 @@ async function assertDirectory(path: string): Promise<void> {
   if (!info?.isDirectory()) throw new Error('That folder doesn’t exist.')
 }
 
-export function registerIpc(store: Store, live: Live, configure: Configure, routing: Routing): void {
+export function registerIpc(store: Store, live: Live, configure: Configure, routing: Routing, shares: Shares, tokens: TokenStore): void {
   // Folders the user picked in this session. Only these and saved projects
   // can be written to, so the renderer can't write files anywhere else.
   const chosenFolders = new Set<string>()
@@ -103,6 +117,7 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   handle(Channels.cliStatus, z.tuple([]), () => cliStatus())
   handle(Channels.cliInstall, z.tuple([]), async () => {
     await useBundled()
+    shares.runtimeChanged()
     // The terminal's offload may be the runtime the app uses now.
     for (const project of store.get().projects) void live.refreshProject(project.id)
     return cliStatus()
@@ -113,17 +128,22 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
 
   // Elsehost's own aliases stand for hosts that are already saved.
   handle(Channels.hostsSshConfig, z.tuple([]), async () => (await readSshConfigHosts()).filter((h) => !h.alias.startsWith(ALIAS_PREFIX)))
-  handle(Channels.hostsCheck, z.tuple([sshTarget]), (target) => checkHost(target))
-  handle(Channels.hostsAdd, z.tuple([z.object({ sshTarget, name: displayName.optional() })]), (input) => {
-    if (store.get().hosts.some((h) => h.connections.some((c) => c.sshTarget === input.sshTarget))) {
+  handle(Channels.hostsCheck, z.tuple([checkTarget]), (target) => checkHost(target))
+  handle(Channels.hostsAdd, z.tuple([hostToAdd]), (input) => {
+    if (input.kind === 'local') {
+      if (!canBeLocalHost(process.platform)) throw new Error('Projects can run on this computer on macOS and Linux.')
+      if (store.get().hosts.some(isLocalHost)) throw new Error('This computer is already a host.')
+    } else if (store.get().hosts.some((h) => h.connections.some((c) => c.sshTarget === input.sshTarget))) {
       throw new Error(`${input.sshTarget} is already saved.`)
     }
+    const local = input.kind === 'local'
     const connectionId = store.newId()
     const host: Host = {
       id: store.newId(),
-      name: input.name || input.sshTarget,
+      kind: input.kind,
+      name: input.name || (local ? 'This computer' : input.sshTarget),
       addedAt: new Date().toISOString(),
-      connections: [{ id: connectionId, name: input.sshTarget, sshTarget: input.sshTarget }],
+      connections: [{ id: connectionId, name: local ? 'This computer' : input.sshTarget, sshTarget: input.sshTarget }],
       route: connectionId,
       activeConnectionId: connectionId,
       sshTarget: input.sshTarget
@@ -137,6 +157,16 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   })
   handle(Channels.hostsUpdate, z.tuple([id, hostInput]), async (hostId, input) => {
     const before = findHost(hostId)
+    if (isLocalHost(before)) {
+      // This computer has no connections to edit: only its name.
+      const name = input.name.trim()
+      if (!name || name.length > 64) throw new Error('Enter a name of up to 64 characters.')
+      store.update((draft) => {
+        const host = draft.hosts.find((h) => h.id === hostId)
+        if (host) host.name = name
+      })
+      return
+    }
     const problem = hostInputProblem(input, store.get().hosts.filter((h) => h.id !== hostId))
     if (problem) throw new Error(problem)
     store.update((draft) => {
@@ -160,6 +190,7 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   })
   handle(Channels.hostsSetRoute, z.tuple([id, route]), async (hostId, chosen) => {
     const host = findHost(hostId)
+    if (isLocalHost(host)) throw new Error('This computer has no connections to choose from.')
     if (chosen !== AUTO_ROUTE && !host.connections.some((c) => c.id === chosen)) throw new Error('That connection doesn’t exist.')
     store.update((draft) => {
       const target = draft.hosts.find((h) => h.id === hostId)
@@ -336,10 +367,28 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
       })
       const settings = store.get().settings
       nativeTheme.themeSource = settings.theme
-      if ('runtimePath' in patch) setRuntimeOverride(settings.runtimePath)
+      if ('runtimePath' in patch) {
+        setRuntimeOverride(settings.runtimePath)
+        shares.runtimeChanged()
+      }
       if ('pollIntervalSeconds' in patch) live.reschedule()
     }
   )
+  // Sharing on the internet ------------------------------------------------
+
+  handle(Channels.sharesSupport, z.tuple([]), () => shares.support())
+  handle(Channels.sharesGet, z.tuple([id]), (projectId) => shares.get(findProject(projectId).id))
+  handle(Channels.sharesRefresh, z.tuple([id]), (projectId) => shares.refresh(findProject(projectId).id))
+  handle(Channels.sharesStart, z.tuple([id, shareInput]), (projectId, input) => shares.start(findProject(projectId).id, input))
+  handle(Channels.sharesStop, z.tuple([id, z.array(shareName).min(1).max(64).nullable()]), (projectId, names) =>
+    shares.stop(findProject(projectId).id, names)
+  )
+  handle(Channels.sharesMetrics, z.tuple([id]), (projectId) => shares.metrics(findProject(projectId).id))
+  handle(Channels.tokensList, z.tuple([]), () => tokens.list())
+  // A token is accepted, and never given back.
+  handle(Channels.tokensSave, z.tuple([z.object({ name: z.string().max(200), token: z.string().min(1).max(8192) }).strict()]), (input) => tokens.save(input))
+  handle(Channels.tokensRemove, z.tuple([id]), (tokenId) => tokens.remove(tokenId))
+
   handle(Channels.openUrl, z.tuple([z.string().max(2048)]), async (url) => {
     if (!isSafeExternalUrl(url)) throw new Error('Only web links can be opened.')
     await shell.openExternal(url)
