@@ -763,6 +763,11 @@ export interface StartShareInput {
   mode: ShareMode
   /** The saved tunnel token to use, for mode "domain". */
   tokenId?: string
+  /**
+   * Quick links: pass the public hostname to the app as the Host header,
+   * instead of the localhost address it sees on this computer.
+   */
+  keepHost?: boolean
 }
 
 /** A saved Cloudflare tunnel token. The token itself never leaves the main process. */

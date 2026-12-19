@@ -134,6 +134,7 @@ export function ShareDialog({ projectId, localPort, onClose }: { projectId: stri
   const { shares, pending } = useShares(projectId)
   const existing = shareForPort(shares, localPort)
   const [mode, setMode] = useState<ShareMode>('quick')
+  const [keepHost, setKeepHost] = useState(false)
   const [tokens, setTokens] = useState<TunnelToken[] | null>(null)
   const [tokenId, setTokenId] = useState('')
   const [adding, setAdding] = useState(false)
@@ -153,7 +154,7 @@ export function ShareDialog({ projectId, localPort, onClose }: { projectId: stri
     setSharing(true)
     setError(null)
     try {
-      const result = await api.shares.start(projectId, { localPort, mode, tokenId: mode === 'domain' ? tokenId : undefined })
+      const result = await api.shares.start(projectId, { localPort, mode, tokenId: mode === 'domain' ? tokenId : undefined, keepHost: mode === 'quick' && keepHost })
       toast('success', result.existing ? `${what} was already shared` : `${what} is on the internet`, result.urls[0])
     } catch (e) {
       setError(cleanError(e))
@@ -247,6 +248,19 @@ export function ShareDialog({ projectId, localPort, onClose }: { projectId: stri
           </span>
         </button>
       </div>
+
+      {mode === 'quick' && (
+        <label className="toggle share-option">
+          <input type="checkbox" checked={keepHost} onChange={(e) => setKeepHost(e.target.checked)} />
+          <span>
+            Pass the public address to the app
+            <span className="hint">
+              By default the app sees localhost:{localPort}, as on this computer, so dev servers that check it answer. Turn this on if the app builds links or
+              redirects from the address it’s opened at.
+            </span>
+          </span>
+        </label>
+      )}
 
       {mode === 'domain' && (
         <div className="field">

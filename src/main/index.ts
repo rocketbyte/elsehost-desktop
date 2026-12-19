@@ -47,9 +47,12 @@ async function main(): Promise<void> {
     if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
   }
 
-  // Tunnel tokens are encrypted with the operating system's keys.
+  // Tunnel tokens are encrypted with the operating system's keys. On Linux
+  // without a keyring, Electron falls back to a fixed key ("basic_text"),
+  // which only obfuscates: tokens aren't saved then.
   const tokens = new TokenStore(join(app.getPath('userData'), 'tunnel-tokens.json'), {
-    available: () => safeStorage.isEncryptionAvailable(),
+    available: () =>
+      safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())),
     encrypt: (text) => safeStorage.encryptString(text),
     decrypt: (data) => safeStorage.decryptString(data)
   })

@@ -38,7 +38,7 @@ const port = z.number().int().min(1).max(65535)
 /** Share names, as the runtime makes them (offload-share-<project>-<service>-<port>). */
 const shareName = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,200}$/, 'Invalid share name.')
 const shareInput = z
-  .object({ localPort: port, mode: z.enum(['quick', 'domain']), tokenId: id.optional() })
+  .object({ localPort: port, mode: z.enum(['quick', 'domain']), tokenId: id.optional(), keepHost: z.boolean().optional() })
   .strict()
   .refine((input) => input.mode === 'quick' || input.tokenId, 'Choose a Cloudflare tunnel.')
 const hostToAdd = z.discriminatedUnion('kind', [

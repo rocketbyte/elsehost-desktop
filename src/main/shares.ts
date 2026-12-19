@@ -100,6 +100,7 @@ export class Shares {
       stdin = (await this.tokens.reveal(input.tokenId)).token
       args.push('--token-stdin')
     }
+    if (input.mode === 'quick' && input.keepHost) args.push('--keep-host')
     const pending: PendingShare = { localPort: input.localPort, mode: input.mode }
     this.set({ ...this.get(projectId), pending: [...this.get(projectId).pending, pending] })
     try {
