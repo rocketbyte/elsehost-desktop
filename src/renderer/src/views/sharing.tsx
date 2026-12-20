@@ -30,6 +30,7 @@ import { formatUptime } from '@shared/format'
 import { forwardLabel, isBrowserBlockedPort } from '@shared/ports'
 import { api, attempt, cleanError, loadSharingSupport, openDialog, toast, useStore } from '../lib/store'
 import { openForward, openInBrowser } from '../lib/open'
+import { useCopy } from '../lib/clipboard'
 
 /** A forwarded port, named by its app: a link to it on this computer while the project runs. */
 export function LocalLink({ forward, running, showPort = true }: { forward: RuntimeForward; running: boolean; showPort?: boolean }) {
@@ -104,7 +105,7 @@ function useCredentials(): [CloudflareCredential[] | null, (update: (list: Cloud
 }
 
 export function CopyButton({ text, label = 'Copy link' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, copy] = useCopy()
   return (
     <button
       className="icon-btn"
@@ -112,10 +113,7 @@ export function CopyButton({ text, label = 'Copy link' }: { text: string; label?
       aria-label={label}
       onClick={(event) => {
         event.stopPropagation()
-        void navigator.clipboard.writeText(text).then(() => {
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        })
+        copy(text)
       }}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}

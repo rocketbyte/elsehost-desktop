@@ -3,7 +3,7 @@
 
 import { stat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
 import { ALIAS_PREFIX, AUTO_ROUTE, CONNECTION_ID_PATTERN, LOCAL_TARGET, aliasFor, canBeLocalHost, connectionInUse, hostInputProblem, isLocalHost, isValidSshTarget } from '@shared/logic'
@@ -421,6 +421,11 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   handle(Channels.openUrl, z.tuple([z.string().max(2048)]), async (url) => {
     if (!isSafeExternalUrl(url)) throw new Error('Only web links can be opened.')
     await shell.openExternal(url)
+  })
+  // The page has no clipboard permission (see hardenSessions): it asks for
+  // plain text to be copied, such as a link or a command.
+  handle(Channels.copyText, z.tuple([z.string().min(1).max(8192)]), (text) => {
+    clipboard.writeText(text)
   })
 }
 

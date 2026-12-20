@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, Monitor, Moon, Sun, Terminal } from 'lucide-react'
 import type { CliStatus, Notices, RuntimeInfo, ThemePreference } from '@shared/types'
 import { api, attempt, toast, useStore } from '../lib/store'
+import { useCopy } from '../lib/clipboard'
 import { Banner, Modal, Spinner } from '../components/ui'
 import { CloudflareCard } from './sharing'
 
@@ -264,7 +265,7 @@ function CommandLineCard({ onChanged }: { onChanged: () => void }) {
 }
 
 function CopyLine({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, copy] = useCopy()
   return (
     <span className="copy-line">
       <code className="selectable">{text}</code>
@@ -272,12 +273,7 @@ function CopyLine({ text }: { text: string }) {
         className="icon-btn"
         title="Copy"
         aria-label="Copy"
-        onClick={() =>
-          void navigator.clipboard.writeText(text).then(() => {
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
-          })
-        }
+        onClick={() => copy(text)}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
       </button>
