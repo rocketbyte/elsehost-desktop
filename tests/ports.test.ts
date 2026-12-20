@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { describeHolder, portLabel, validatePortChoices } from '../src/shared/ports.ts'
+import { describeHolder, forwardLabel, isBrowserBlockedPort, portLabel, validatePortChoices } from '../src/shared/ports.ts'
 import type { PortConflict } from '../src/shared/types.ts'
 
 const conflict = (port: number, extra: Partial<PortConflict> = {}): PortConflict => ({
@@ -48,4 +48,22 @@ test('describeHolder names who holds a port', () => {
 test('portLabel names the process of a sandbox', () => {
   assert.equal(portLabel({ service: 'dev', process: 'web' }), 'dev › web')
   assert.equal(portLabel({ service: 'db' }), 'db')
+})
+
+test('browsers refuse some ports', () => {
+  assert.equal(isBrowserBlockedPort(6000), true)
+  assert.equal(isBrowserBlockedPort(10080), true)
+  assert.equal(isBrowserBlockedPort(6001), false)
+  assert.equal(isBrowserBlockedPort(3000), false)
+})
+
+test('a forwarded port is named by its process, then its service', () => {
+  assert.equal(forwardLabel({ name: 'dev-6000', service: 'dev', label: 'platform-notification-srv' }), 'platform-notification-srv')
+  assert.equal(forwardLabel({ name: 'web-3000', service: 'web' }), 'web')
+  assert.equal(forwardLabel({ name: 'web-3000' }), 'web-3000')
+})
+
+test('a port browsers refuse is refused as a new port', () => {
+  const errors = validatePortChoices([conflict(3000)], { 3000: '6000' }, [])
+  assert.match(errors[3000] ?? '', /Browsers refuse port 6000/)
 })

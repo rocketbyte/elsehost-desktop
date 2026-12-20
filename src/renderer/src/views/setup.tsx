@@ -32,6 +32,7 @@ import {
   problemLocation
 } from '@shared/manifest'
 import { api, cleanError, toast } from '../lib/store'
+import { openLocalPort } from '../lib/open'
 import { Banner, Spinner } from '../components/ui'
 import { ConfigureDialog, useClaudeCheck } from './configure'
 import { RunControlsProvider, RunEnvironmentNote, RunHeader, RunToggle, useEnvironmentArgs, useRunControls, useRunControlsContext } from './selection'
@@ -373,7 +374,7 @@ function PortChips({ ports, name }: { ports: RuntimePortMapping[]; name: string 
           </>
         )
         return live ? (
-          <button key={port.local} className={`port link ${moved ? 'moved' : ''}`} title={title} onClick={() => void api.openUrl(`http://localhost:${port.local}`)}>
+          <button key={port.local} className={`port link ${moved ? 'moved' : ''}`} title={title} onClick={() => openLocalPort(port.local)}>
             {label}
           </button>
         ) : (

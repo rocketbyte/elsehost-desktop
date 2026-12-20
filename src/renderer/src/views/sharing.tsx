@@ -27,7 +27,43 @@ import {
   unsharedPorts
 } from '@shared/shares'
 import { formatUptime } from '@shared/format'
+import { forwardLabel, isBrowserBlockedPort } from '@shared/ports'
 import { api, attempt, cleanError, loadSharingSupport, openDialog, toast, useStore } from '../lib/store'
+import { openForward, openInBrowser } from '../lib/open'
+import { useCopy } from '../lib/clipboard'
+
+/** A forwarded port, named by its app: a link to it on this computer while the project runs. */
+export function LocalLink({ forward, running, showPort = true }: { forward: RuntimeForward; running: boolean; showPort?: boolean }) {
+  const name = forwardLabel(forward)
+  const address = `localhost:${forward.localPort}`
+  const blocked = isBrowserBlockedPort(forward.localPort)
+  const content = (
+    <>
+      <span className="local-name">{name}</span>
+      {showPort && <span className="local-port">:{forward.localPort}</span>}
+      {blocked && <AlertTriangle size={11} className="local-warning" aria-label="Browsers don’t open this port" />}
+    </>
+  )
+  if (!running || !forward.url) {
+    return (
+      <span className="port local-link" title={`${name} at ${address}`}>
+        {content}
+      </span>
+    )
+  }
+  return (
+    <button
+      className={`port link local-link${blocked ? ' blocked' : ''}`}
+      title={blocked ? `${name} at ${address}: browsers don’t open port ${forward.localPort}` : `Open ${name} at http://${address}`}
+      onClick={(event) => {
+        event.stopPropagation()
+        openForward(forward)
+      }}
+    >
+      {content}
+    </button>
+  )
+}
 import { Banner, EmptyState, Modal, RichText, Spinner } from '../components/ui'
 
 const EMPTY_SHARES: RuntimeShare[] = []
@@ -69,7 +105,7 @@ function useCredentials(): [CloudflareCredential[] | null, (update: (list: Cloud
 }
 
 export function CopyButton({ text, label = 'Copy link' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, copy] = useCopy()
   return (
     <button
       className="icon-btn"
@@ -77,10 +113,7 @@ export function CopyButton({ text, label = 'Copy link' }: { text: string; label?
       aria-label={label}
       onClick={(event) => {
         event.stopPropagation()
-        void navigator.clipboard.writeText(text).then(() => {
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        })
+        copy(text)
       }}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -146,7 +179,14 @@ export function ShareLink({ project, share, compact }: { project: Project; share
     <span className={`share-link ${share.state}`} title={share.detail ?? shareKind(share)}>
       <Globe size={13} className="globe" />
       {url ? (
-        <button className="share-url" onClick={() => void api.openUrl(url)} title={`Open ${url}`}>
+        <button
+          className="share-url"
+          onClick={(event) => {
+            event.stopPropagation()
+            openInBrowser(url)
+          }}
+          title={`Open ${url}`}
+        >
           {hostnameOf(url)}
         </button>
       ) : (
@@ -225,7 +265,7 @@ export function ShareDialog({ projectId, localPort, onClose }: { projectId: stri
   const [connecting, setConnecting] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const what = forward ? (forward.service ?? forward.name) : `port ${localPort}`
+  const what = forward ? forwardLabel(forward) : `port ${localPort}`
 
   const credential = credentials?.find((c) => c.id === credentialId)
   const domains = credential?.kind === 'account' ? (credential.domains ?? []).filter((d) => d.tunnels) : []
@@ -502,7 +542,7 @@ function ExistingShareDialog({ project, share, what, localPort, onClose }: { pro
             <Square size={13} /> Stop sharing
           </button>
           {url && (
-            <button className="btn primary" onClick={() => void api.openUrl(url)}>
+            <button className="btn primary" onClick={() => openInBrowser(url)}>
               <ExternalLink size={14} /> Open
             </button>
           )}
@@ -586,7 +626,7 @@ function ConnectCloudflareForm({ onSaved, onCancel, initialKind = 'account' }: {
       {kind === 'account' ? (
         <ol className="tunnel-steps">
           <li>
-            In Cloudflare, open <a onClick={() => void api.openUrl(API_TOKENS_URL)}>My Profile → API Tokens</a> and create a custom token.
+            In Cloudflare, open <a onClick={() => openInBrowser(API_TOKENS_URL)}>My Profile → API Tokens</a> and create a custom token.
           </li>
           <li>
             Give it these permissions, for your account and the domains to share on:
@@ -601,7 +641,7 @@ function ConnectCloudflareForm({ onSaved, onCancel, initialKind = 'account' }: {
       ) : (
         <ol className="tunnel-steps">
           <li>
-            In the <a onClick={() => void api.openUrl(TUNNELS_URL)}>Cloudflare dashboard</a>, open Networks → Tunnels, and create a Cloudflared tunnel.
+            In the <a onClick={() => openInBrowser(TUNNELS_URL)}>Cloudflare dashboard</a>, open Networks → Tunnels, and create a Cloudflared tunnel.
           </li>
           <li>Copy the command it shows to install a connector, and paste it below. Elsehost keeps only the token, encrypted.</li>
           <li>Add the tunnel’s public hostnames there, pointing at the project’s services (such as http://web:3000).</li>
@@ -765,8 +805,10 @@ export function SharingTab({ project, forwards, running }: { project: Project; f
           <tbody>
             {sorted.map(({ forward, share }) => (
               <tr key={forward.localPort}>
-                <td className="primary-text">{share?.label ?? forward.service ?? forward.name}</td>
-                <td className="mono text-2">localhost:{forward.localPort}</td>
+                <td className="primary-text">{forward.label || share?.label || forwardLabel(forward)}</td>
+                <td>
+                  <LocalLink forward={{ ...forward, label: `localhost:${forward.localPort}` }} running={running} showPort={false} />
+                </td>
                 <td>{share ? <ShareLink project={project} share={share} compact /> : <span className="muted">Not shared</span>}</td>
                 <td className="narrow muted">{share ? shareKind(share) : '–'}</td>
                 <td className="narrow">{share ? <ShareStatePill share={share} /> : <span className="muted">–</span>}</td>

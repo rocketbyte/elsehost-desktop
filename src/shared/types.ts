@@ -78,6 +78,8 @@ export interface RuntimeReport {
 export interface RuntimeForward {
   name: string
   service?: string
+  /** What listens on the port: the app's process in a sandbox, or the service. */
+  label?: string
   localPort: number
   remotePort: number
   url?: string
@@ -673,6 +675,8 @@ export interface ElsehostApi {
   }
 
   openUrl(url: string): Promise<void>
+  /** Puts text on the system clipboard (the page itself isn't allowed to). */
+  copyText(text: string): Promise<void>
 
   onState(callback: (state: AppState) => void): Unsubscribe
   onHostStatus(callback: (status: HostStatus) => void): Unsubscribe
@@ -916,6 +920,7 @@ export const Channels = {
   tokensRefresh: 'tokens:refresh',
   tokensRemove: 'tokens:remove',
   openUrl: 'shell:open-url',
+  copyText: 'clipboard:write-text',
   configureCheck: 'configure:check',
   configureStart: 'configure:start',
   configureCancel: 'configure:cancel',

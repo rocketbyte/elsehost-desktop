@@ -84,6 +84,7 @@ const api: ElsehostApi = {
     remove: (id) => invoke(Channels.tokensRemove, id)
   },
   openUrl: (url) => invoke(Channels.openUrl, url),
+  copyText: (text) => invoke(Channels.copyText, text),
   onState: (callback) => subscribe(Channels.stateChanged, callback),
   onHostStatus: (callback) => subscribe(Channels.hostStatus, callback),
   onProjectStatus: (callback) => subscribe(Channels.projectStatus, callback),

@@ -20,7 +20,7 @@ import {
 import type { LogLine } from '@shared/types'
 import { formatBytes, formatPercent, percentOf } from '@shared/format'
 import { api, dismissToast, navigate, openDialog, setQuery, useStore, type Route } from '../lib/store'
-import { HealthDot, healthLabel, Logo } from './ui'
+import { HealthDot, healthLabel, Logo, Wordmark } from './ui'
 
 export function TitleBar() {
   const query = useStore((s) => s.query)
@@ -45,7 +45,7 @@ export function TitleBar() {
     <header className="titlebar">
       <div className="brand">
         <Logo />
-        Elsehost
+        <Wordmark />
       </div>
       <div className="search">
         <Search size={14} />
