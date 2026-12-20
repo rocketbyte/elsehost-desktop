@@ -7,25 +7,36 @@ import { formatPort } from '@shared/logic'
 import { openLocalPort } from '../lib/open'
 
 /** The app mark: a location pin holding a terminal prompt (see build/icon.svg). */
+// The "else e" mark: a lowercase e whose open tail sweeps out to the right as
+// an arrow. Same artwork as build/icon.svg, on a 100-unit grid.
 export function Logo({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
       <defs>
-        <linearGradient id="eh-g" x1="0.15" y1="0" x2="0.85" y2="1">
+        <linearGradient id="eh-tile" x1="0.1" y1="0" x2="0.9" y2="1">
           <stop offset="0" stopColor="#4f8cff" />
           <stop offset="0.55" stopColor="#5b5bf0" />
           <stop offset="1" stopColor="#7c3aed" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#eh-g)" />
-      <path
-        fill="#fff"
-        d="M32 10C22.6 10 16 17 16 26c0 9 9.6 16.6 14.7 21.7a1.8 1.8 0 0 0 2.6 0C38.4 42.6 48 35 48 26c0-9-6.6-16-16-16Z"
-      />
-      <rect x="22.5" y="18.5" width="19" height="14" rx="3.5" fill="#312e81" />
-      <path d="M26.3 22.6l3.6 2.8-3.6 2.8" fill="none" stroke="#a5b4fc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M32 28.4h5.2" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <rect width="100" height="100" rx="23" fill="url(#eh-tile)" />
+      {/* Heavier strokes when small, so the e stays open at title-bar size. */}
+      <g fill="none" stroke="#fff" strokeWidth={size >= 48 ? 10 : 11.5} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M23 46H65" />
+        <path d="M65 46A21 21 0 1 0 44 67H79" />
+        <path d="M72 60L79 67L72 74" />
+      </g>
     </svg>
+  )
+}
+
+// The wordmark: lowercase Space Grotesk, "else" in the brand indigo.
+export function Wordmark() {
+  return (
+    <span className="wordmark" aria-label="Elsehost">
+      <span className="wordmark-else" aria-hidden="true">else</span>
+      <span aria-hidden="true">host</span>
+    </span>
   )
 }
 
