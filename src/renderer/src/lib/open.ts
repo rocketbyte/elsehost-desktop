@@ -17,7 +17,7 @@ export function openLocalPort(localPort: number, name = `Port ${localPort}`): vo
     toast(
       'info',
       `Browsers don’t open port ${localPort}`,
-      `${name} works at http://localhost:${localPort} from tools like curl or Postman. To open it in a browser, share it on the internet, or give it another port in offload.yml.`
+      `${name} works at http://localhost:${localPort} from tools like curl or Postman. To open it in a browser, share it on the internet, or give it another port in the project file (elsehost.yml).`
     )
     return
   }

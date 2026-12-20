@@ -35,6 +35,7 @@ import type {
 } from '@shared/types'
 import { computeHealth, isLocalHost, isValidContainerName } from '@shared/logic'
 import { ACTIVITY_FILE, ELSEHOST_CLIENT, describeEntry, isRunEnd, isRunStart, processOfRun, splitActivity, transitionOf } from '@shared/activity'
+import { PROJECT_FILES } from './project-file'
 import { childEnv, run, runJson, runStreaming, streamProcess } from './runtime'
 import type { Store } from './store'
 import { ProjectWatch, type ProjectChange } from './watch'
@@ -629,7 +630,7 @@ export class Live {
 
 /** Whether a project runs: a running project holds a non-empty lock. */
 async function isLocked(path: string): Promise<boolean> {
-  for (const lock of [join(path, '.offload', 'session.yml.lock'), join(path, 'offload.yml.lock')]) {
+  for (const lock of [join(path, '.offload', 'session.yml.lock'), ...PROJECT_FILES.map((name) => join(path, `${name}.lock`))]) {
     const info = await stat(lock).catch(() => undefined)
     if (info && info.size > 0) return true
   }

@@ -1,4 +1,4 @@
-// The "How it runs" card: what a project's offload.yml (the manifest) says,
+// The "How it runs" card: what a project's elsehost.yml (the manifest) says,
 // or the manifest the runtime will create from what it detected. The file
 // belongs to the project's developers, so the app shows it and opens it for
 // editing instead of changing it.
@@ -28,6 +28,7 @@ import {
   describeStack,
   guessesFor,
   manifestState,
+  projectFileName,
   orderedServices,
   problemLocation
 } from '@shared/manifest'
@@ -45,15 +46,15 @@ interface SetupCardProps {
   plan: RuntimePlan
   /** Whether the project is running (changes apply on the next start). */
   running?: boolean
-  /** Whether the project is being added; offload.yml is created on adding. */
+  /** Whether the project is being added; the project file is created on adding. */
   adding?: boolean
-  /** Called to preview the project again, such as after offload.yml changed. */
+  /** Called to preview the project again, such as after the project file changed. */
   onChanged: () => void
 }
 
 type Action = 'open' | 'create' | 'eject'
 
-/** Shows how a project runs, from its offload.yml or the draft of one. */
+/** Shows how a project runs, from its project file (elsehost.yml) or the draft of one. */
 export function SetupCard({ path, projectId, plan, running, adding, onChanged }: SetupCardProps) {
   const [busy, setBusy] = useState<Action | null>(null)
   const [confirmEject, setConfirmEject] = useState(false)
@@ -61,6 +62,7 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
   const claude = useClaudeCheck()
   const controls = useRunControls(path, plan, Boolean(running))
   const state = manifestState(plan)
+  const file = projectFileName(plan)
   if (state === 'unsupported') return null
   const canConfigure = state !== 'session' && Boolean(claude?.available && claude.claude)
   // Where Elsehost couldn't work it out, offer Claude Code right in the message.
@@ -69,7 +71,7 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
       <button className="btn sm primary" onClick={() => setConfiguring(true)}>
         <Sparkles size={13} /> Let Claude Code configure it
       </button>
-      <span className="muted">It reads the project and proposes an offload.yml for you to review. It can’t run anything.</span>
+      <span className="muted">It reads the project and proposes an {file} for you to review. It can’t run anything.</span>
     </div>
   )
 
@@ -84,16 +86,16 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
         await api.projects.openManifest(path)
       } else if (action === 'create') {
         await api.projects.createManifest(path)
-        toast('success', 'Created offload.yml', 'It’s yours: edit it to change how the project runs.')
+        toast('success', `Created ${file}`, 'It’s yours: edit it to change how the project runs.')
         onChanged()
       } else {
         await api.projects.eject(path)
-        toast('success', 'Ejected to compose.yaml', 'offload.yml now runs it, with the same hooks.')
+        toast('success', 'Ejected to compose.yaml', `${file} now runs it, with the same hooks.`)
         setConfirmEject(false)
         onChanged()
       }
     } catch (e) {
-      const titles: Record<Action, string> = { open: 'Couldn’t open offload.yml', create: 'Couldn’t create offload.yml', eject: 'Couldn’t eject' }
+      const titles: Record<Action, string> = { open: `Couldn’t open ${file}`, create: `Couldn’t create ${file}`, eject: 'Couldn’t eject' }
       toast('error', titles[action], cleanError(e))
     } finally {
       setBusy(null)
@@ -102,38 +104,38 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
 
   const tag =
     state === 'session'
-      ? 'offload.yml · session format'
+      ? `${file} · session format`
       : !exists
         ? 'Draft · not created yet'
         : manifest?.compose
-          ? `offload.yml · runs ${manifest.compose}`
-          : 'offload.yml'
+          ? `${file} · runs ${manifest.compose}`
+          : file
 
   return (
     <div className="card setup">
       {configuring && claude?.claude && (
-        <ConfigureDialog path={path} claude={claude.claude} onClose={() => setConfiguring(false)} onApplied={onChanged} />
+        <ConfigureDialog path={path} claude={claude.claude} file={file} onClose={() => setConfiguring(false)} onApplied={onChanged} />
       )}
       <div className="card-header">
         <FileCode2 size={15} />
         <h2>How it runs</h2>
         <span className={`tag ${state === 'invalid' ? 'warn' : !exists ? 'accent' : ''}`}>{tag}</span>
         <span className="grow" />
-        <button className="btn ghost sm" onClick={onChanged} title="Read offload.yml again">
+        <button className="btn ghost sm" onClick={onChanged} title={`Read ${file} again`}>
           <RotateCw size={13} /> Refresh
         </button>
         {canConfigure && (
           <button
             className="btn sm"
             onClick={() => setConfiguring(true)}
-            title="Your Claude Code reads the project and proposes an offload.yml for you to review. It can’t run anything."
+            title={`Your Claude Code reads the project and proposes an ${file} for you to review. It can’t run anything.`}
           >
             <Sparkles size={13} /> Configure with Claude Code
           </button>
         )}
         {exists && (
-          <button className="btn sm" disabled={busy !== null} onClick={() => void act('open')} title="Open offload.yml in your editor">
-            {busy === 'open' ? <Spinner /> : <Pencil size={13} />} Edit offload.yml
+          <button className="btn sm" disabled={busy !== null} onClick={() => void act('open')} title={`Open ${file} in your editor`}>
+            {busy === 'open' ? <Spinner /> : <Pencil size={13} />} Edit {file}
           </button>
         )}
       </div>
@@ -141,20 +143,20 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
       <div className="card-body setup-intro">
         {state === 'session' && (
           <p className="text-2">
-            This project uses an older, session-format offload.yml, and Elsehost runs it as written. Run “offload init --force” to switch to a manifest.
+            This project uses an older, session-format {file}, and Elsehost runs it as written. Run “eh init --force” to switch to a manifest.
           </p>
         )}
 
         {draft?.empty ? (
           <Banner kind="warning" title="Elsehost couldn’t work out how to run this project">
-            {adding ? 'Adding it creates an offload.yml with an example. ' : 'Create an offload.yml with an example, then '}
+            {adding ? `Adding it creates ${file} with an example. ` : `Create ${file} with an example, then `}
             Describe the project’s services there: a script to run and the image it runs in, a ready-made image, or a Dockerfile to build.
             {configureOffer}
           </Banner>
         ) : (
           manifest &&
           !manifest.valid && (
-            <Banner kind="error" title={manifest.problems.length === 1 ? 'offload.yml has a problem' : `offload.yml has ${manifest.problems.length} problems`}>
+            <Banner kind="error" title={manifest.problems.length === 1 ? `${file} has a problem` : `${file} has ${manifest.problems.length} problems`}>
               <ul className="problems">
                 {manifest.problems.map((problem, index) => (
                   <li key={index}>
@@ -163,31 +165,31 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
                   </li>
                 ))}
               </ul>
-              Fix it in offload.yml and save. Elsehost reads it again when you come back.
+              Fix it in {file} and save. Elsehost reads it again when you come back.
               {configureOffer}
             </Banner>
           )
         )}
 
         {draft && !draft.empty && (
-          <Banner kind="info" title={adding ? 'Elsehost will create offload.yml' : 'offload.yml will be created on the first start'}>
+          <Banner kind="info" title={adding ? `Elsehost will create ${file}` : `${file} will be created on the first start`}>
             {draft.workspace ? `${WORKSPACE_TITLES[draft.workspace.tool] ?? draft.workspace.tool} with ${draft.workspace.packageManager}. ` : ''}
             This is what Elsehost found. The file is yours: edit it any time to change commands, images, ports, dependencies, or hooks.
           </Banner>
         )}
         {draft && draft.guesses.length > 0 && (
           <Banner kind="warning" title={draft.guesses.length === 1 ? 'Check one guess' : `Check ${draft.guesses.length} guesses`}>
-            They’re marked below, and with TODO(offload) in the file.
+            They’re marked below, and with TODO(elsehost) in the file.
           </Banner>
         )}
-        {running && exists && <p className="muted">Changes to offload.yml apply the next time the project starts.</p>}
+        {running && exists && <p className="muted">Changes to {file} apply the next time the project starts.</p>}
       </div>
 
       {manifest && manifest.services.length > 0 && (
         <RunControlsProvider value={controls}>
           <div className="setup-section">Services</div>
           {controls && <RunHeader controls={controls} />}
-          {projectId && <MovedPortsNote projectId={projectId} services={manifest.services} running={Boolean(running)} />}
+          {projectId && <MovedPortsNote projectId={projectId} services={manifest.services} running={Boolean(running)} file={file} />}
           {plan.registryLogins?.length ? (
             <div className="run-note">
               <KeyRound size={12} /> Your login for {plan.registryLogins.join(', ')} (from your npm configuration) goes to the host for installs only, in a file
@@ -211,7 +213,7 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
         <div className="setup-footer">
           {(state === 'draft' || draft?.empty) && (
             <button className="btn" disabled={busy !== null} onClick={() => void act('create')}>
-              {busy === 'create' ? <Spinner /> : <Sparkles size={14} />} {draft?.empty ? 'Create offload.yml with an example' : 'Create offload.yml'}
+              {busy === 'create' ? <Spinner /> : <Sparkles size={14} />} {draft?.empty ? `Create ${file} with an example` : `Create ${file}`}
             </button>
           )}
           {exists &&
@@ -220,7 +222,7 @@ export function SetupCard({ path, projectId, plan, running, adding, onChanged }:
             !running &&
             (confirmEject ? (
               <>
-                <span className="text-2 grow">Write compose.yaml from these services and point offload.yml at it?</span>
+                <span className="text-2 grow">Write compose.yaml from these services and point {file} at it?</span>
                 <button className="btn sm" onClick={() => setConfirmEject(false)}>
                   Cancel
                 </button>
@@ -297,7 +299,7 @@ function ServiceRow({ service, plan }: { service: RuntimeService; plan: RuntimeP
 }
 
 /** Ports that open at other numbers on this computer, because theirs were taken, with a way back. */
-function MovedPortsNote({ projectId, services, running }: { projectId: string; services: RuntimeService[]; running: boolean }) {
+function MovedPortsNote({ projectId, services, running, file }: { projectId: string; services: RuntimeService[]; running: boolean; file: string }) {
   const [busy, setBusy] = useState(false)
   const moved = services.flatMap((service) => service.ports).filter((port) => port.declared !== undefined)
   if (moved.length === 0) return null
@@ -305,7 +307,7 @@ function MovedPortsNote({ projectId, services, running }: { projectId: string; s
     setBusy(true)
     void api.projects
       .resetPorts(projectId)
-      .then(() => toast('success', 'Ports reset', running ? 'They open at offload.yml’s ports the next time the project starts.' : 'They open at offload.yml’s ports again.'))
+      .then(() => toast('success', 'Ports reset', running ? `They open at ${file}’s ports the next time the project starts.` : `They open at ${file}’s ports again.`))
       .catch((e: unknown) => toast('error', 'Couldn’t reset the ports', cleanError(e)))
       .finally(() => setBusy(false))
   }
@@ -317,7 +319,7 @@ function MovedPortsNote({ projectId, services, running }: { projectId: string; s
         {moved.length === 1 ? 'A port opens' : `${moved.length} ports open`} at another number on this computer, because {moved.length === 1 ? 'its own was' : 'theirs were'} taken: {list}.
       </span>
       <button className="link-btn" disabled={busy} onClick={reset}>
-        {busy ? <Spinner size={11} /> : null} Use offload.yml’s ports
+        {busy ? <Spinner size={11} /> : null} Use {file}’s ports
       </button>
     </div>
   )

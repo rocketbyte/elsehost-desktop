@@ -8,7 +8,7 @@ import { api, cleanError, navigate, openDialog, toast, useStore } from '../lib/s
 import { Banner, CheckList, Modal, Spinner } from '../components/ui'
 import { SetupCard } from './setup'
 import { ShareDialog } from './sharing'
-import { canStart } from '@shared/manifest'
+import { canStart, projectFileName } from '@shared/manifest'
 
 export function Dialogs() {
   const dialog = useStore((s) => s.dialog)
@@ -24,7 +24,7 @@ export function Dialogs() {
 
 /**
  * Some of a project's ports are taken, here or on its host. It offers free
- * ones, which open on this computer only (offload.yml isn't changed), and
+ * ones, which open on this computer only (the project file isn't changed), and
  * starts the project with them.
  */
 function TakenPortsDialog({ projectId, check, onClose }: { projectId: string; check: PortCheck; onClose: () => void }) {
@@ -70,7 +70,7 @@ function TakenPortsDialog({ projectId, check, onClose }: { projectId: string; ch
     <Modal
       wide
       title={count === 1 ? 'A port is taken' : `${count} ports are taken`}
-      subtitle={`${project.name} can’t open ${count === 1 ? 'this port' : 'these ports'}. Start it on free ones instead, on this computer only: offload.yml isn’t changed.`}
+      subtitle={`${project.name} can’t open ${count === 1 ? 'this port' : 'these ports'}. Start it on free ones instead, on this computer only: the project file isn’t changed.`}
       onClose={onClose}
       footer={
         <>
@@ -472,11 +472,11 @@ function AddProjectDialog({ onClose, initialHostId }: { onClose: () => void; ini
                 <dt>Project file</dt>
                 <dd>
                   {plan.strategy === 'session'
-                    ? 'Uses the existing offload.yml as written'
+                    ? `Uses the existing ${projectFileName(plan)} as written`
                     : plan.manifest && !plan.manifest.exists
-                      ? 'Creates offload.yml from what was detected'
+                      ? `Creates ${projectFileName(plan)} from what was detected`
                       : plan.source === 'existing'
-                        ? 'Uses the existing offload.yml'
+                        ? `Uses the existing ${projectFileName(plan)}`
                         : `Generated from ${plan.composeFile}`}
                 </dd>
                 {plan.remoteDirectory && (

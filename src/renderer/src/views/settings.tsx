@@ -18,9 +18,9 @@ function describeSource(runtime: RuntimeInfo): string {
   if (runtime.source === 'custom') return 'Custom path.'
   if (runtime.source === 'bundled') return 'Included with Elsehost.'
   if (runtime.bundledVersion && runtime.version !== runtime.bundledVersion) {
-    return `Your terminal’s offload, which is newer than the one included with Elsehost (v${runtime.bundledVersion}).`
+    return `Your terminal’s eh, which is newer than the one included with Elsehost (v${runtime.bundledVersion}).`
   }
-  return 'Your terminal’s offload, the same version as the one included with Elsehost, so the app and the terminal share one background service.'
+  return 'Your terminal’s eh, the same version as the one included with Elsehost, so the app and the terminal share one background service.'
 }
 
 export function SettingsView() {
@@ -102,7 +102,7 @@ export function SettingsView() {
             <div className="title">Custom runtime path</div>
             <div className="desc">For development. Leave empty to use the newest runtime: the one included with Elsehost, or your terminal’s if it’s newer.</div>
             <div className="input-row" style={{ marginTop: 10 }}>
-              <input className="input mono" value={runtimePath} placeholder="/path/to/offload" onChange={(e) => setRuntimePath(e.target.value)} />
+              <input className="input mono" value={runtimePath} placeholder="/path/to/eh" onChange={(e) => setRuntimePath(e.target.value)} />
               <button
                 className="btn"
                 onClick={() =>
@@ -157,17 +157,17 @@ function CommandLineCard({ onChanged }: { onChanged: () => void }) {
 
   const install = (): void => {
     setBusy(true)
-    void attempt('Couldn’t install the offload command', async () => {
+    void attempt('Couldn’t install the eh command', async () => {
       setStatus(await api.cli.install())
       onChanged()
-      toast('success', 'offload is ready', 'Open a new terminal to use it.')
+      toast('success', 'eh is ready', 'Open a new terminal to use it.')
     }).finally(() => setBusy(false))
   }
   const addToPath = (): void => {
     void attempt('Couldn’t change your PATH', async () => {
       const file = await api.cli.addToPath()
       setStatus(await api.cli.status())
-      toast('success', 'Added to your PATH', `In ${file}. Open a new terminal to use offload.`)
+      toast('success', 'Added to your PATH', `In ${file}. Open a new terminal to use eh.`)
     })
   }
 
@@ -187,15 +187,15 @@ function CommandLineCard({ onChanged }: { onChanged: () => void }) {
   let action: React.ReactNode = null
   switch (status?.state) {
     case 'installed':
-      message = <>Run <code>offload</code> in a terminal to start, stop, and inspect projects. Changes show up here right away.</>
+      message = <>Run <code>eh</code> in a terminal to start, stop, and inspect projects (<code>elsehost</code> and <code>offload</code> work too). Changes show up here right away.</>
       break
     case 'newer':
-      message = <>Your terminal has a newer offload (v{command?.version}), so Elsehost uses it too.</>
+      message = <>Your terminal has a newer eh (v{command?.version}), so Elsehost uses it too.</>
       break
     case 'missing':
     case 'outdated':
     case 'broken':
-      message = status.state === 'missing' ? 'offload isn’t installed for your terminal yet.' : `The terminal’s offload ${status.state === 'broken' ? 'doesn’t run' : `is older (v${command?.version})`}.`
+      message = status.state === 'missing' ? 'eh isn’t installed for your terminal yet.' : `The terminal’s eh ${status.state === 'broken' ? 'doesn’t run' : `is older (v${command?.version})`}.`
       action = (
         <button className="btn primary" disabled={busy} onClick={install}>
           {busy ? <Spinner /> : <Terminal size={14} />} Install {bundled}
@@ -207,11 +207,11 @@ function CommandLineCard({ onChanged }: { onChanged: () => void }) {
       message =
         status.state === 'other-channel' ? (
           <>
-            The terminal’s offload (v{command?.version}) is a {command?.version?.endsWith('-dev') ? 'development build' : 'release'}, and Elsehost’s ({bundled}) isn’t. They
+            The terminal’s eh (v{command?.version}) is a {command?.version?.endsWith('-dev') ? 'development build' : 'release'}, and Elsehost’s ({bundled}) isn’t. They
             use separate background services, so projects you start in the terminal don’t appear here.
           </>
         ) : (
-          <>The terminal’s offload (v{command?.version}) is older than Elsehost’s and was copied there by hand. A runtime only works with its own version of the background service.</>
+          <>The terminal’s eh (v{command?.version}) is older than Elsehost’s and was copied there by hand. A runtime only works with its own version of the background service.</>
         )
       action = (
         <button className="btn" disabled={busy} onClick={install}>
@@ -220,7 +220,7 @@ function CommandLineCard({ onChanged }: { onChanged: () => void }) {
       )
       break
     case 'unavailable':
-      message = 'Installed builds of Elsehost put offload on your PATH. In development, use the runtime you build.'
+      message = 'Installed builds of Elsehost put eh on your PATH. In development, use the runtime you build.'
       break
   }
 
@@ -234,7 +234,7 @@ function CommandLineCard({ onChanged }: { onChanged: () => void }) {
       <div className="setting-row">
         <div className="grow">
           <div className="title">
-            <code>offload</code> command
+            <code>eh</code> command
           </div>
           <div className="desc">{status ? message : 'Checking…'}</div>
           {command && (

@@ -386,7 +386,7 @@ export function ShareDialog({ projectId, localPort, onClose }: { projectId: stri
               />
             ) : (
               <Banner kind="warning">
-                This computer can’t keep secrets encrypted, so Cloudflare tokens can’t be saved. Use a quick link, or share from a terminal with “offload share --domain”.
+                This computer can’t keep secrets encrypted, so Cloudflare tokens can’t be saved. Use a quick link, or share from a terminal with “eh share --domain”.
               </Banner>
             )
           ) : (
@@ -759,7 +759,7 @@ export function SharingTab({ project, forwards, running }: { project: Project; f
     return (
       <div className="card">
         <EmptyState icon={<Globe size={28} />} title="Nothing to share">
-          This project doesn’t publish any ports. Add ports to its apps in offload.yml to share them.
+          This project doesn’t publish any ports. Add ports to its apps in the project file (elsehost.yml) to share them.
         </EmptyState>
       </div>
     )

@@ -53,9 +53,12 @@ export function splitActivity(text: string): { entries: ActivityEntry[]; rest: s
   return { entries, rest }
 }
 
+/** The CLI names a run's first line starts with: eh, or offload before the rename. */
+const RUN_PREFIXES = ['eh ', 'elsehost ', 'offload ']
+
 /** Whether an entry is a run's first: the command that started it. */
 export function isRunStart(entry: ActivityEntry): boolean {
-  return entry.stream === 'system' && !entry.outcome && entry.text.startsWith('offload ')
+  return entry.stream === 'system' && !entry.outcome && RUN_PREFIXES.some((prefix) => entry.text.startsWith(prefix))
 }
 
 /** Whether an entry is a run's last: its outcome. */

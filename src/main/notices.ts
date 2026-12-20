@@ -45,7 +45,7 @@ export function readNotices(): Promise<Notices> {
     const legal = await run(['legal'], { timeoutMs: 15_000 }).catch(() => undefined)
     return {
       app: appText,
-      runtime: legal?.code === 0 && legal.stdout.trim() ? legal.stdout.trim() : 'The runtime’s notices are unavailable. Run “offload legal” in a terminal to see them.'
+      runtime: legal?.code === 0 && legal.stdout.trim() ? legal.stdout.trim() : 'The runtime’s notices are unavailable. Run “eh legal” in a terminal to see them.'
     }
   })().catch((error) => {
     cached = undefined

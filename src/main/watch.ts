@@ -14,9 +14,16 @@ export type ProjectChange = 'lock' | 'activity' | 'plan'
 
 /** Files in the project folder, and what a change to each means. */
 const ROOT: Record<string, ProjectChange> = {
+  'elsehost.yml': 'plan',
+  'elsehost.yaml': 'plan',
+  // The project file's name before the rename, which is still read.
   'offload.yml': 'plan',
-  // A hand-maintained session-format offload.yml is locked next to itself.
+  'offload.yaml': 'plan',
+  // A hand-maintained session-format project file is locked next to itself.
+  'elsehost.yml.lock': 'lock',
+  'elsehost.yaml.lock': 'lock',
   'offload.yml.lock': 'lock',
+  'offload.yaml.lock': 'lock',
   '.offload': 'plan'
 }
 

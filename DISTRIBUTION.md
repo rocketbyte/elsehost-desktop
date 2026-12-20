@@ -19,16 +19,18 @@ rocketbyte/offload-releases  (public)       rocketbyte/elsehost-releases  (publi
   curl -fsSL …/install.sh | sh                  users download, apps auto-update
 ```
 
-- **Runtime** (`offload` CLI + agents) is versioned and released on its own.
+- **Runtime** (`eh` CLI + agents) is versioned and released on its own.
   Each release is published to the public `rocketbyte/offload-releases`
   repository, so the CLI can be installed without the app, and the desktop
   app bundles the same files. The desktop app pins one runtime version in
   `package.json` (`elsehost.runtimeVersion`). The CLI and agent versions
   must match exactly, so they always ship together in one bundle.
-- **The desktop app puts `offload` on the PATH.** At its first start (and
+- **The desktop app puts `eh` on the PATH.** At its first start (and
   after updates) it installs its runtime where the standalone installer
-  does (`~/.local/share/offload/<version>` linked from
-  `~/.local/bin/offload`; `%LOCALAPPDATA%\Programs\offload` on Windows).
+  does (`~/.local/share/offload/<version>` linked from `~/.local/bin/eh`,
+  `elsehost` and `offload`; `%LOCALAPPDATA%\Programs\offload` on Windows).
+  `offload`, the name from before the rename, is the one the app keeps track
+  of; `eh` and `elsehost` are left alone when another program has them.
   Whichever installs the newer version owns the command, and the app uses
   the newest runtime of the same channel, so the app and the terminal share
   one background daemon and see the same projects. Settings → Command line
@@ -240,7 +242,7 @@ Auto-update only moves forward. If a release is bad:
       the app ships React, Electron, Chromium, and others. Their licenses
       require shipping their notices. Settings → About → Open-source
       licenses shows the app's (collected at build time from what ships),
-      the runtime's (`offload legal`), and Electron's and Chromium's.
+      the runtime's (`eh legal`), and Electron's and Chromium's.
 - [ ] **Trademark**: search and file "Elsehost" in your main markets
       (USPTO, EUIPO) before spending on marketing.
 - [ ] **Company**: confirm the legal entity name in the copyright and license
@@ -257,7 +259,7 @@ Auto-update only moves forward. If a release is bad:
 | --- | --- |
 | Every job fails with "The job was not started because recent account payments have failed…" | The organization ran out of included Actions usage. Fix the payment method or raise the spending limit in Billing and plans; see "Keeping GitHub Actions within budget". |
 | Desktop release fails at "Check the tag and the runtime release" | Publish `elsehost.runtimeVersion` from `package.json` first: is it in `rocketbyte/offload-releases`? Was `CLI_RELEASES_TOKEN` set when the runtime was released? |
-| "client/daemon version mismatch" in the terminal | The terminal's `offload` and the running daemon are different versions. Settings → Command line in the app fixes it, or run the installer again. |
+| "client/daemon version mismatch" in the terminal | The terminal's `eh` and the running daemon are different versions. Settings → Command line in the app fixes it, or run the installer again. |
 | Two drafts appear for one tag | The "Create draft release" job must succeed before the builds start. Delete the extra draft and re-run the failed jobs. |
 | Desktop release fails to upload | `RELEASES_PUBLISH_TOKEN` needs Contents: write on `elsehost-releases` and must not be expired. |
 | "skipped macOS notarization" in logs | The `APPLE_API_*` secrets are missing. The app is signed but not notarized, so Gatekeeper will still warn. |
