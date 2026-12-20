@@ -35,7 +35,7 @@ import type {
 } from '@shared/types'
 import { computeHealth, isLocalHost, isValidContainerName } from '@shared/logic'
 import { ACTIVITY_FILE, ELSEHOST_CLIENT, describeEntry, isRunEnd, isRunStart, processOfRun, splitActivity, transitionOf } from '@shared/activity'
-import { PROJECT_FILES } from './project-file'
+import { PROJECT_FILES, STATE_DIRS, stateDir } from './project-file'
 import { childEnv, run, runJson, runStreaming, streamProcess } from './runtime'
 import type { Store } from './store'
 import { ProjectWatch, type ProjectChange } from './watch'
@@ -213,7 +213,7 @@ export class Live {
   private async readActivityNow(projectId: string): Promise<void> {
     const project = this.project(projectId)
     if (!project) return
-    const path = join(project.path, ACTIVITY_FILE)
+    const path = join(project.path, stateDir(project.path), ACTIVITY_FILE)
     const size = await stat(path).then(
       (info) => info.size,
       () => -1
@@ -630,7 +630,8 @@ export class Live {
 
 /** Whether a project runs: a running project holds a non-empty lock. */
 async function isLocked(path: string): Promise<boolean> {
-  for (const lock of [join(path, '.offload', 'session.yml.lock'), ...PROJECT_FILES.map((name) => join(path, `${name}.lock`))]) {
+  const locks = [...STATE_DIRS.map((dir) => join(path, dir, 'session.yml.lock')), ...PROJECT_FILES.map((name) => join(path, `${name}.lock`))]
+  for (const lock of locks) {
     const info = await stat(lock).catch(() => undefined)
     if (info && info.size > 0) return true
   }

@@ -280,13 +280,13 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   handle(Channels.projectsCreateManifest, z.tuple([folder]), async (path) => {
     await assertWritableProject(path)
     const result = await run(['init'], { cwd: path, timeoutMs: 60_000 })
-    if (result.code !== 0) throw new Error(lastLine(result.stderr) || 'Couldn’t create elsehost.yml.')
+    if (result.code !== 0) throw new Error(lastLine(result.stderr) || 'Couldn’t create elsehost.yaml.')
     refreshProjectAt(path)
   })
   handle(Channels.projectsOpenManifest, z.tuple([folder]), async (path) => {
     await assertWritableProject(path)
     const file = await findProjectFile(path)
-    if (!file) throw new Error('This project doesn’t have an elsehost.yml yet.')
+    if (!file) throw new Error('This project doesn’t have an elsehost.yaml yet.')
     const error = await shell.openPath(file)
     if (error) throw new Error(error)
   })

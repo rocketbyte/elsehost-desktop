@@ -48,7 +48,7 @@ interface ConfigureDialogProps {
   path: string
   claude: NonNullable<ConfigureCheck['claude']>
   onClose: () => void
-  /** The project file's name, such as elsehost.yml. */
+  /** The project file's name, such as elsehost.yaml. */
   file: string
   /** Called after the proposal is applied to the project file. */
   onApplied: () => void

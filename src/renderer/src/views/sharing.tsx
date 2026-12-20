@@ -759,7 +759,7 @@ export function SharingTab({ project, forwards, running }: { project: Project; f
     return (
       <div className="card">
         <EmptyState icon={<Globe size={28} />} title="Nothing to share">
-          This project doesn’t publish any ports. Add ports to its apps in the project file (elsehost.yml) to share them.
+          This project doesn’t publish any ports. Add ports to its apps in the project file (elsehost.yaml) to share them.
         </EmptyState>
       </div>
     )

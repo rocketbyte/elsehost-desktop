@@ -1,11 +1,11 @@
-// A project's activity log, written by the runtime (.offload/activity.log):
+// A project's activity log, written by the runtime (.elsehost/activity.log):
 // what up, down, start, stop, and remove printed, from the app or from a
 // terminal, as JSON Lines. Pure and dependency-free.
 
 import type { LogStream } from './types'
 
-/** The log, relative to the project folder. */
-export const ACTIVITY_FILE = '.offload/activity.log'
+/** The log, relative to the project's state folder (.elsehost, or .offload before the rename). */
+export const ACTIVITY_FILE = 'activity.log'
 
 /** What the app sets OFFLOAD_CLIENT to, so its own runs can be told apart. */
 export const ELSEHOST_CLIENT = 'Elsehost'

@@ -1,4 +1,4 @@
-// The "How it runs" card: what a project's elsehost.yml (the manifest) says,
+// The "How it runs" card: what a project's elsehost.yaml (the manifest) says,
 // or the manifest the runtime will create from what it detected. The file
 // belongs to the project's developers, so the app shows it and opens it for
 // editing instead of changing it.
@@ -54,7 +54,7 @@ interface SetupCardProps {
 
 type Action = 'open' | 'create' | 'eject'
 
-/** Shows how a project runs, from its project file (elsehost.yml) or the draft of one. */
+/** Shows how a project runs, from its project file (elsehost.yaml) or the draft of one. */
 export function SetupCard({ path, projectId, plan, running, adding, onChanged }: SetupCardProps) {
   const [busy, setBusy] = useState<Action | null>(null)
   const [confirmEject, setConfirmEject] = useState(false)

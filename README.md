@@ -5,7 +5,7 @@
 Elsehost runs your projects on another machine (a home server, a VPS, a
 spare PC) while you keep editing locally. Code syncs both ways and the
 project's ports open on `localhost`. Projects don't need to be dockerized:
-Elsehost detects how a project runs and writes it down in `elsehost.yml`, a
+Elsehost detects how a project runs and writes it down in `elsehost.yaml`, a
 manifest the project's developers own and edit: scripts to run (each wrapped
 in its own container), images, Dockerfiles, dependencies, and hooks.
 
@@ -17,13 +17,13 @@ bundled with the app.
 
 - **Projects**: add any project folder, pick a host, and start or stop it.
   See its status, forwarded `localhost` links, containers, and logs.
-- **Manifests**: projects run from `elsehost.yml` (projects created before
+- **Manifests**: projects run from `elsehost.yaml` (projects created before
   the rename keep their `offload.yml`, which still works). When a folder doesn't
   have one, Elsehost detects the project (Compose files; Nx, Turborepo, and
   npm, pnpm, or Yarn workspaces; Node.js, Python, Go, Ruby, and Rust apps;
   and the databases they use) and creates it, marking guesses to check.
   "How it runs" shows the services, their ports and dependencies, the hooks,
-  and any problems in the file with their line numbers. "Edit elsehost.yml"
+  and any problems in the file with their line numbers. "Edit elsehost.yaml"
   opens it in your editor, and Elsehost reads it again when you come back.
   "Eject" turns the services into a `compose.yaml` you maintain.
 - **Hosts**: save the servers you run on (from `~/.ssh/config` or

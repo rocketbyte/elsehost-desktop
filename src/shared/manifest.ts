@@ -1,14 +1,14 @@
-// Display helpers for elsehost.yml, the project manifest, shared by the
+// Display helpers for elsehost.yaml, the project manifest, shared by the
 // renderer and tests. The runtime owns the manifest: the app only shows it and
 // opens it for editing.
 
 import type { HookPhase, RuntimeManifest, RuntimePlan, RuntimeProblem, RuntimeService } from './types'
 
 /** The project file's name for new projects. */
-export const PROJECT_FILE = 'elsehost.yml'
+export const PROJECT_FILE = 'elsehost.yaml'
 
 /**
- * The name of a project's file: elsehost.yml, or offload.yml in projects
+ * The name of a project's file: elsehost.yaml, or offload.yml in projects
  * created before the rename (the runtime still reads it).
  */
 export function projectFileName(plan: Pick<RuntimePlan, 'projectFile' | 'manifest'> | undefined): string {
