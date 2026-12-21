@@ -79,7 +79,7 @@ Without these, macOS refuses to open the app ("can't be opened because Apple
 cannot check it for malicious software").
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/)
-   ($99/year), ideally as an organization (RocketByte). An organization
+   ($99/year), ideally as an organization (RotByte SRL). An organization
    account needs a D-U-N-S number and shows the company name to users.
 2. Create a **Developer ID Application** certificate:
    - On a Mac, open Keychain Access → Certificate Assistant → *Request a
@@ -105,7 +105,7 @@ cannot check it for malicious software").
 5. Optional: to sign the standalone runtime CLI too, add
    `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, and
    `MACOS_CODESIGN_IDENTITY` (for example
-   `Developer ID Application: RocketByte (TEAMID)`) to
+   `Developer ID Application: RotByte SRL (TEAMID)`) to
    `rocketbyte/elsehost-cli`. The desktop app doesn't need this: the
    installer signs the bundled runtime along with the app.
 
@@ -175,7 +175,7 @@ Before publishing:
 - [ ] macOS: `spctl -a -vv /Applications/Elsehost.app` should say
       `accepted` and `source=Notarized Developer ID`.
 - [ ] Windows: the installer's Properties → Digital Signatures shows
-      RocketByte.
+      RotByte SRL.
 - [ ] Open the app: Settings shows the expected runtime version, a saved
       host connects, and a project starts and stops.
 - [ ] The draft has `latest.yml`, `latest-mac.yml`, and
@@ -246,7 +246,7 @@ Auto-update only moves forward. If a release is bad:
 - [ ] **Trademark**: search and file "Elsehost" in your main markets
       (USPTO, EUIPO) before spending on marketing.
 - [ ] **Company**: confirm the legal entity name in the copyright and license
-      files ("RocketByte"), and that it matches the Apple and Windows signing
+      files ("RotByte SRL"), and that it matches the Apple and Windows signing
       identities.
 - [ ] **Support**: a support email or contact form, and a place for bug
       reports (the releases repository's issues can serve this).

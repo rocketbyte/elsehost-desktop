@@ -4,7 +4,7 @@
   "version": "0.5.2",
   "description": "Run your Docker projects on another machine and use them on localhost.",
   "main": "./out/main/index.js",
-  "author": "RocketByte",
+  "author": "RotByte SRL",
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {

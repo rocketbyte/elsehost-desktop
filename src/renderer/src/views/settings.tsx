@@ -134,7 +134,7 @@ export function SettingsView() {
             <dd>Installed automatically when you quit.</dd>
           </dl>
           <div className="about-footer">
-            <span className="muted">© {new Date().getFullYear()} RocketByte</span>
+            <span className="muted">© {new Date().getFullYear()} RotByte SRL</span>
             <button className="btn sm ghost" onClick={() => setShowNotices(true)}>
               Open-source licenses
             </button>
