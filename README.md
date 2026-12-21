@@ -17,8 +17,7 @@ bundled with the app.
 
 - **Projects**: add any project folder, pick a host, and start or stop it.
   See its status, forwarded `localhost` links, containers, and logs.
-- **Manifests**: projects run from `elsehost.yaml` (projects created before
-  the rename keep their `offload.yml`, which still works). When a folder doesn't
+- **Manifests**: projects run from `elsehost.yaml`. When a folder doesn't
   have one, Elsehost detects the project (Compose files; Nx, Turborepo, and
   npm, pnpm, or Yarn workspaces; Node.js, Python, Go, Ruby, and Rust apps;
   and the databases they use) and creates it, marking guesses to check.
@@ -35,8 +34,7 @@ bundled with the app.
 - **Containers**: every container across all hosts, searchable, with streamed
   logs.
 - **Command line**: the app puts the `eh` command on your PATH (also as
-  `elsehost`, and as `offload`, its name before the rename), so
-  everything it does also works from a terminal, and what you do there
+  `elsehost`), so everything it does also works from a terminal, and what you do there
   shows up in the app. The CLI can also be installed on its own from
   [rocketbyte/offload-releases](https://github.com/rocketbyte/offload-releases).
 
