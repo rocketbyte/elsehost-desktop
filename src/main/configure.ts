@@ -1,5 +1,5 @@
-// Runs "offload configure", which asks the developer's own Claude Code to
-// propose an offload.yml, read-only. The runtime confines Claude Code and
+// Runs "eh configure", which asks the developer's own Claude Code, with
+// their Anthropic API key, to propose the project file, read-only. The runtime confines Claude Code and
 // validates the proposal; the app only starts and cancels runs, shows their
 // events, and applies or discards proposals when the developer asks. Nothing
 // here ever starts the project.
@@ -27,11 +27,14 @@ export class Configure {
   }
 
   /** Starts a run in the background; its events and end arrive through send. */
-  async start(path: string, answers: string[]): Promise<void> {
+  async start(path: string, answers: string[], apiKey: string): Promise<void> {
     if (this.runs.has(path)) throw new Error('Claude Code is already configuring this project.')
-    const args = ['configure', '--yes', '--json']
+    // The key goes on standard input, never in arguments or the environment.
+    const args = ['configure', '--yes', '--json', '--api-key-stdin']
     for (const answer of answers) args.push('--answer', answer)
-    const child = spawn(await locateRuntime(), args, { cwd: path, env: childEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(await locateRuntime(), args, { cwd: path, env: childEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(apiKey)
     this.runs.set(path, child)
 
     let lastError: string | undefined

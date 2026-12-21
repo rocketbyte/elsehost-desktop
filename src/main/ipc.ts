@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
 import { ALIAS_PREFIX, AUTO_ROUTE, CONNECTION_ID_PATTERN, LOCAL_TARGET, aliasFor, canBeLocalHost, connectionInUse, hostInputProblem, isLocalHost, isValidSshTarget } from '@shared/logic'
 import { MIN_MOVED_PORT } from '@shared/ports'
+import { parseAnthropicKey, type AnthropicKeyStore } from './anthropic-key'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
 import { addToPath, cliStatus, useBundled } from './cli'
@@ -82,7 +83,7 @@ async function assertDirectory(path: string): Promise<void> {
   if (!info?.isDirectory()) throw new Error('That folder doesn’t exist.')
 }
 
-export function registerIpc(store: Store, live: Live, configure: Configure, routing: Routing, shares: Shares, tokens: TokenStore): void {
+export function registerIpc(store: Store, live: Live, configure: Configure, routing: Routing, shares: Shares, tokens: TokenStore, anthropicKey: AnthropicKeyStore): void {
   // Folders the user picked in this session. Only these and saved projects
   // can be written to, so the renderer can't write files anywhere else.
   const chosenFolders = new Set<string>()
@@ -329,10 +330,24 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
   // Configuring with the developer's Claude Code. Runs only write
   // .offload/proposal.*, and applying only writes offload.yml.
   handle(Channels.configureCheck, z.tuple([]), () => configure.check())
-  handle(Channels.configureStart, z.tuple([folder, z.array(z.string().trim().min(1).max(2000)).max(20)]), async (path, answers) => {
-    await assertWritableProject(path)
-    await configure.start(path, answers)
-  })
+  handle(Channels.configureKeyStatus, z.tuple([]), () => anthropicKey.status())
+  handle(Channels.configureForgetKey, z.tuple([]), () => anthropicKey.forget())
+  handle(
+    Channels.configureStart,
+    z.tuple([folder, z.array(z.string().trim().min(1).max(2000)).max(20), z.object({ value: z.string().max(1024), remember: z.boolean() }).optional()]),
+    async (path, answers, key) => {
+      await assertWritableProject(path)
+      let apiKey: string | undefined
+      if (key) {
+        apiKey = parseAnthropicKey(key.value)
+        if (key.remember) await anthropicKey.save(apiKey)
+      } else {
+        apiKey = await anthropicKey.reveal()
+      }
+      if (!apiKey) throw new Error('Enter your Anthropic API key to configure with Claude Code.')
+      await configure.start(path, answers, apiKey)
+    }
+  )
   handle(Channels.configureCancel, z.tuple([folder]), (path) => configure.cancel(path))
   handle(Channels.configureShow, z.tuple([folder]), async (path) => {
     await assertWritableProject(path)

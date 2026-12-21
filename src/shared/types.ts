@@ -533,6 +533,13 @@ export interface ConfigureEvent {
   failed?: boolean
 }
 
+/** The developer's Anthropic API key, which configure runs use. Never the key itself. */
+export interface AnthropicKeyStatus {
+  saved: boolean
+  /** Whether the operating system can encrypt it, so it can be saved. */
+  canSave: boolean
+}
+
 /** A configure event, for the project folder it belongs to. */
 export interface ConfigureUpdate {
   path: string
@@ -627,11 +634,18 @@ export interface ElsehostApi {
     control(path: string, name: string, start: boolean): Promise<void>
   }
 
-  /** Proposing offload.yml with the developer's own Claude Code, read-only. */
+  /** Proposing the project file with the developer's own Claude Code, read-only. */
   configure: {
     check(): Promise<ConfigureCheck>
-    /** Starts a run; progress arrives through onConfigure. */
-    start(path: string, answers: string[]): Promise<void>
+    /** Whether an Anthropic API key is saved, and whether one can be. */
+    keyStatus(): Promise<AnthropicKeyStatus>
+    /** Deletes the saved Anthropic API key. */
+    forgetKey(): Promise<void>
+    /**
+     * Starts a run; progress arrives through onConfigure. Without `key`, the
+     * saved key is used; with it, it's used (and saved, with `remember`).
+     */
+    start(path: string, answers: string[], key?: { value: string; remember: boolean }): Promise<void>
     cancel(path: string): Promise<void>
     show(path: string): Promise<ConfigureProposal>
     /** Writes the proposal to offload.yml; never starts the project. */
@@ -922,6 +936,8 @@ export const Channels = {
   openUrl: 'shell:open-url',
   copyText: 'clipboard:write-text',
   configureCheck: 'configure:check',
+  configureKeyStatus: 'configure:key-status',
+  configureForgetKey: 'configure:forget-key',
   configureStart: 'configure:start',
   configureCancel: 'configure:cancel',
   configureShow: 'configure:show',
