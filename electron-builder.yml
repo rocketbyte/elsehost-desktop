@@ -1,7 +1,7 @@
 # Installer and update configuration. See https://www.electron.build
 appId: com.rocketbyte.elsehost
 productName: Elsehost
-copyright: Copyright © 2026 RocketByte
+copyright: Copyright © 2026 RotByte SRL
 directories:
   output: dist
   buildResources: build
@@ -59,7 +59,7 @@ nsis:
 
 linux:
   category: Development
-  maintainer: RocketByte
+  maintainer: RotByte SRL
   synopsis: Run Docker projects on another machine, use them on localhost
   target:
     - target: AppImage

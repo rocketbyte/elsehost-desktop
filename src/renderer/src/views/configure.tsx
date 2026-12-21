@@ -12,7 +12,7 @@ import {
   CircleCheck,
   FileSearch,
   FileText,
-  Laptop,
+  KeyRound,
   Lightbulb,
   MessageSquare,
   Search,
@@ -22,9 +22,10 @@ import {
   TriangleAlert,
   X
 } from 'lucide-react'
-import type { ConfigureCheck, ConfigureEvent, ConfigureProposal } from '@shared/types'
+import type { AnthropicKeyStatus, ConfigureCheck, ConfigureEvent, ConfigureProposal } from '@shared/types'
 import { api, cleanError, toast } from '../lib/store'
 import { Banner, Modal, Spinner } from '../components/ui'
+import { openInBrowser } from '../lib/open'
 
 let checked: Promise<ConfigureCheck> | undefined
 
@@ -61,7 +62,28 @@ export function ConfigureDialog({ path, claude, file, onClose, onApplied }: Conf
   const [proposal, setProposal] = useState<ConfigureProposal>()
   const [answers, setAnswers] = useState<string[]>([])
   const [busy, setBusy] = useState<'apply' | 'discard' | null>(null)
+  const [keyStatus, setKeyStatus] = useState<AnthropicKeyStatus>()
+  // A key typed in this dialog, kept for its retries when it isn't saved.
+  const [keyValue, setKeyValue] = useState('')
+  const [remember, setRemember] = useState(true)
   const timeline = useRef<HTMLOListElement>(null)
+
+  const refreshKey = (): Promise<void> =>
+    api.configure.keyStatus().then(setKeyStatus, () => setKeyStatus({ saved: false, canSave: false }))
+  useEffect(() => {
+    void refreshKey()
+  }, [])
+  const needsKey = keyStatus !== undefined && !keyStatus.saved
+  const forgetKey = async (): Promise<void> => {
+    try {
+      await api.configure.forgetKey()
+      setKeyValue('')
+      toast('success', 'Forgot the Anthropic API key', 'The next run will ask for it again.')
+    } catch (e) {
+      toast('error', 'Couldn’t forget the key', cleanError(e))
+    }
+    await refreshKey()
+  }
 
   useEffect(
     () =>
@@ -98,8 +120,13 @@ export function ConfigureDialog({ path, claude, file, onClose, onApplied }: Conf
     setFailure(undefined)
     setProposal(undefined)
     setStage('running')
+    const key = needsKey ? { value: keyValue, remember: remember && Boolean(keyStatus?.canSave) } : undefined
     try {
-      await api.configure.start(path, withAnswers)
+      await api.configure.start(path, withAnswers, key)
+      if (key?.remember) {
+        setKeyValue('')
+        void refreshKey()
+      }
     } catch (e) {
       setFailure(cleanError(e))
       setStage('failed')
@@ -137,7 +164,7 @@ export function ConfigureDialog({ path, claude, file, onClose, onApplied }: Conf
         <button className="btn" onClick={close}>
           Cancel
         </button>
-        <button className="btn primary" onClick={() => void start([])}>
+        <button className="btn primary" disabled={keyStatus === undefined || (needsKey && !keyValue.trim())} onClick={() => void start([])}>
           <Sparkles size={14} /> Continue with Claude Code
         </button>
       </>
@@ -179,7 +206,17 @@ export function ConfigureDialog({ path, claude, file, onClose, onApplied }: Conf
       onClose={close}
       footer={footer}
     >
-      {stage === 'consent' && <Consent file={file} />}
+      {stage === 'consent' && (
+        <Consent
+          file={file}
+          keyStatus={keyStatus}
+          keyValue={keyValue}
+          onKeyValue={setKeyValue}
+          remember={remember}
+          onRemember={setRemember}
+          onForget={() => void forgetKey()}
+        />
+      )}
       {(stage === 'running' || stage === 'failed') && (
         <>
           <ol className="configure-timeline" ref={timeline}>
@@ -201,7 +238,19 @@ export function ConfigureDialog({ path, claude, file, onClose, onApplied }: Conf
   )
 }
 
-function Consent({ file }: { file: string }) {
+const ANTHROPIC_KEYS_URL = 'https://console.anthropic.com/settings/keys'
+
+interface ConsentProps {
+  file: string
+  keyStatus: AnthropicKeyStatus | undefined
+  keyValue: string
+  onKeyValue: (value: string) => void
+  remember: boolean
+  onRemember: (value: boolean) => void
+  onForget: () => void
+}
+
+function Consent({ file, keyStatus, keyValue, onKeyValue, remember, onRemember, onForget }: ConsentProps) {
   return (
     <div className="configure-consent">
       <p>Elsehost will ask your Claude Code to read this project and propose an {file} for it.</p>
@@ -216,9 +265,48 @@ function Consent({ file }: { file: string }) {
           <Server size={14} /> Nothing runs on your server or in containers. You start the project yourself.
         </li>
         <li>
-          <Laptop size={14} /> It uses your Claude plan and your Claude Code sign-in. Elsehost never sees your credentials.
+          <KeyRound size={14} /> It uses your Anthropic API key, never your Claude subscription, and its usage is billed to your Anthropic account. The key goes only to Claude Code.
         </li>
       </ul>
+      {keyStatus?.saved ? (
+        <div className="configure-key saved">
+          <KeyRound size={14} /> <span className="grow">Your Anthropic API key is saved on this computer, encrypted.</span>
+          <button className="btn sm ghost" onClick={onForget}>
+            Forget it
+          </button>
+        </div>
+      ) : keyStatus ? (
+        <div className="configure-key">
+          <div className="field">
+            <label htmlFor="anthropic-key">Anthropic API key</label>
+            <input
+              id="anthropic-key"
+              className="input mono"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="sk-ant-…"
+              value={keyValue}
+              onChange={(e) => onKeyValue(e.target.value)}
+            />
+            <span className="hint">
+              Create one in the{' '}
+              <a href={ANTHROPIC_KEYS_URL} onClick={(e) => (e.preventDefault(), openInBrowser(ANTHROPIC_KEYS_URL))}>
+                Anthropic Console
+              </a>{' '}
+              (Settings → API keys).
+            </span>
+          </div>
+          {keyStatus.canSave ? (
+            <label className="toggle">
+              <input type="checkbox" checked={remember} onChange={(e) => onRemember(e.target.checked)} />
+              <span>Remember it on this computer, encrypted</span>
+            </label>
+          ) : (
+            <p className="hint">This computer can’t keep secrets encrypted, so the key is used for this dialog only.</p>
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }

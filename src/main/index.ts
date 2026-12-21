@@ -12,7 +12,8 @@ import { Shares } from './shares'
 import { runJson, setRuntimeOverride } from './runtime'
 import { hardenSessions, registerAppProtocol, registerSchemes } from './security'
 import { Store } from './store'
-import { TokenStore } from './tokens'
+import { AnthropicKeyStore } from './anthropic-key'
+import { TokenStore, type Cipher } from './tokens'
 import { startAutoUpdates } from './updater'
 import { createMainWindow } from './window'
 
@@ -47,15 +48,18 @@ async function main(): Promise<void> {
     if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
   }
 
-  // Tunnel tokens are encrypted with the operating system's keys. On Linux
-  // without a keyring, Electron falls back to a fixed key ("basic_text"),
-  // which only obfuscates: tokens aren't saved then.
-  const tokens = new TokenStore(join(app.getPath('userData'), 'tunnel-tokens.json'), {
+  // Secrets (tunnel tokens, the Anthropic API key) are encrypted with the
+  // operating system's keys. On Linux without a keyring, Electron falls back
+  // to a fixed key ("basic_text"), which only obfuscates: secrets aren't
+  // saved then.
+  const cipher: Cipher = {
     available: () =>
       safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())),
     encrypt: (text) => safeStorage.encryptString(text),
     decrypt: (data) => safeStorage.decryptString(data)
-  })
+  }
+  const tokens = new TokenStore(join(app.getPath('userData'), 'tunnel-tokens.json'), cipher)
+  const anthropicKey = new AnthropicKeyStore(join(app.getPath('userData'), 'anthropic-key.json'), cipher)
   const shares = new Shares(
     () => {
       const states = new Map(live.snapshot().projects.map((p) => [p.projectId, p.state]))
@@ -91,7 +95,7 @@ async function main(): Promise<void> {
     },
     failed: (message) => send(Channels.notice, { kind: 'error', title: 'Couldn’t switch connections', message } satisfies AppNotice)
   })
-  registerIpc(store, live, configure, routing, shares, tokens)
+  registerIpc(store, live, configure, routing, shares, tokens, anthropicKey)
 
   const open = (): void => {
     window = createMainWindow((visible) => {

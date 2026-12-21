@@ -612,6 +612,11 @@ td.nowrap { white-space: nowrap; }
 .configure-consent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .configure-consent li { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); }
 .configure-consent li svg { flex: none; margin-top: 2px; color: var(--accent-text); }
+.configure-key { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.configure-key.saved { flex-direction: row; align-items: center; gap: 8px; color: var(--text-2); }
+.configure-key.saved > svg { flex: none; color: var(--green); }
+.configure-key .hint { color: var(--text-3); font-size: 12px; margin: 0; }
+.configure-key .hint a { color: var(--accent-text); }
 .configure-timeline { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
 .configure-event { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; min-width: 0; }
 .configure-event > svg { flex: none; margin-top: 2px; color: var(--text-2); }

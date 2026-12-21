@@ -55,7 +55,9 @@ const api: ElsehostApi = {
   },
   configure: {
     check: () => invoke(Channels.configureCheck),
-    start: (path, answers) => invoke(Channels.configureStart, path, answers),
+    keyStatus: () => invoke(Channels.configureKeyStatus),
+    forgetKey: () => invoke(Channels.configureForgetKey),
+    start: (path, answers, key) => invoke(Channels.configureStart, path, answers, key),
     cancel: (path) => invoke(Channels.configureCancel, path),
     show: (path) => invoke(Channels.configureShow, path),
     apply: (path) => invoke(Channels.configureApply, path),

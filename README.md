@@ -139,5 +139,5 @@ Signing is skipped, with a warning, until these repository secrets are set:
 Running the workflow manually builds unsigned installers without publishing;
 tick "upload" to get them as a one-day workflow artifact.
 
-Copyright © 2026 RocketByte. All rights reserved. Proprietary and
+Copyright © 2026 RotByte SRL. All rights reserved. Proprietary and
 confidential.
