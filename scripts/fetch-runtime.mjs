@@ -7,7 +7,7 @@
 // Usage:
 //   node scripts/fetch-runtime.mjs
 //       Copies a local runtime build for this computer, from
-//       $ELSEHOST_RUNTIME_DIR or ../offload-runtime/build.
+//       $ELSEHOST_RUNTIME_DIR or ../elsehost-cli/build.
 //
 //   node scripts/fetch-runtime.mjs --release [--os mac] [--arch arm64 ...]
 //       Downloads the release bundles for the runtime version pinned in
@@ -18,7 +18,7 @@
 //
 //   node scripts/fetch-runtime.mjs --bundle-dir <dir> [--os ...] [--arch ...]
 //       Same as --release, but reads bundles and SHA256SUMS from a local
-//       directory (such as offload-runtime/build/release).
+//       directory (such as elsehost-cli/build/release).
 //
 //   --runtime-version <v> overrides the pinned version, for example to test a
 //   pre-release.
@@ -92,14 +92,14 @@ async function install(os, arch, cli, agents) {
 // ---------------------------------------------------------------------------
 
 async function fromLocalBuild() {
-  const source = resolve(process.env.ELSEHOST_RUNTIME_DIR ?? join(root, '..', 'offload-runtime', 'build'))
+  const source = resolve(process.env.ELSEHOST_RUNTIME_DIR ?? join(root, '..', 'elsehost-cli', 'build'))
   const os = BUILDER_OS[process.platform]
   const cli = await findCli(source, os)
   const agents = join(source, 'offload-agents.tar.gz')
   for (const file of [cli, agents]) {
     if (!(await exists(file))) {
       fail(
-        `Missing ${file}.\nBuild the runtime first (go run scripts/build.go in offload-runtime) or set ELSEHOST_RUNTIME_DIR.`
+        `Missing ${file}.\nBuild the runtime first (go run scripts/build.go in elsehost-cli) or set ELSEHOST_RUNTIME_DIR.`
       )
     }
   }

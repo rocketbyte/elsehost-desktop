@@ -6,7 +6,7 @@ how to ship each release, and what to finish before selling it.
 ## How the pieces fit
 
 ```
-rocketbyte/offload-runtime  (private)        rocketbyte/elsehost-desktop  (private)
+rocketbyte/elsehost-cli  (private)           rocketbyte/elsehost-desktop  (private)
   tag vX.Y.Z                                   tag vA.B.C
      │ release.yml (macOS, ~5 min)                │ release.yml
      ▼                                            ▼
@@ -50,7 +50,7 @@ rocketbyte/offload-releases  (public)       rocketbyte/elsehost-releases  (publi
 - [x] `RELEASES_PUBLISH_TOKEN` secret (desktop repository).
 - [x] Runtime `v0.19.0` released.
 - [x] Public `rocketbyte/offload-releases` repository for the CLI.
-- [ ] `CLI_RELEASES_TOKEN` secret in `rocketbyte/offload-runtime`: a
+- [ ] `CLI_RELEASES_TOKEN` secret in `rocketbyte/elsehost-cli`: a
       fine-grained token with Contents: read and write on
       `rocketbyte/offload-releases`. Until it's set, runtime releases skip
       the public release (with a warning), and the desktop release can't
@@ -106,7 +106,7 @@ cannot check it for malicious software").
    `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, and
    `MACOS_CODESIGN_IDENTITY` (for example
    `Developer ID Application: RocketByte (TEAMID)`) to
-   `rocketbyte/offload-runtime`. The desktop app doesn't need this: the
+   `rocketbyte/elsehost-cli`. The desktop app doesn't need this: the
    installer signs the bundled runtime along with the app.
 
 Delete the `.p12` and `.p8` files from disk afterwards, and keep backups in
@@ -137,7 +137,7 @@ normal for Linux. Users may need `chmod +x` on the AppImage.
 ### 1. Release the runtime (only when it changed)
 
 ```sh
-cd offload-runtime
+cd elsehost-cli
 # Set VersionTag = "" in pkg/mutagen/version.go (keep Major/Minor/Patch),
 # open a PR, and merge it.
 git checkout master && git pull

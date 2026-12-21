@@ -10,7 +10,7 @@ manifest the project's developers own and edit: scripts to run (each wrapped
 in its own container), images, Dockerfiles, dependencies, and hooks.
 
 This repository is the desktop app for macOS, Windows, and Linux. It drives
-the Elsehost runtime (the `eh` CLI, from `rocketbyte/offload-runtime`), which is
+the Elsehost runtime (the `eh` CLI, from `rocketbyte/elsehost-cli`), which is
 bundled with the app.
 
 ## Features
@@ -46,7 +46,7 @@ Requirements: Node.js 22+ and a runtime build (CLI + agent bundle).
 
 ```sh
 npm install
-npm run runtime   # copies ../offload-runtime/build into resources/runtime/<os>-<arch>
+npm run runtime   # copies ../elsehost-cli/build into resources/runtime/<os>-<arch>
 npm run dev       # starts the app with hot reload
 ```
 
@@ -118,7 +118,7 @@ repository and verify it against the release's `SHA256SUMS`
 To release:
 
 1. Release the runtime first if needed (see `BUILDING.md` in
-   offload-runtime), then set `elsehost.runtimeVersion` to it.
+   elsehost-cli), then set `elsehost.runtimeVersion` to it.
 2. Bump `version` in `package.json`, commit, and push a matching tag, for
    example `git tag v0.2.0 && git push origin v0.2.0`.
 3. `.github/workflows/release.yml` builds and signs the installers on macOS,
