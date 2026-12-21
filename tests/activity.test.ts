@@ -55,3 +55,11 @@ test('describeEntry says where a run came from', () => {
   assert.equal(describeEntry(output).text, 'hi')
   assert.equal(describeEntry(output).at, Date.parse('2026-12-05T12:00:00Z'))
 })
+
+test('runs logged by eh and, before the rename, by offload are both recognized', () => {
+  const entry = (text: string) => ({ at: '2026-12-19T00:00:00Z', stream: 'system' as const, text, run: 'r-1', command: 'up' })
+  assert.equal(isRunStart(entry('eh up devbox')), true)
+  assert.equal(isRunStart(entry('offload up devbox')), true)
+  assert.equal(isRunStart(entry('ehh up')), false)
+  assert.equal(describeEntry({ ...entry('eh up devbox'), client: 'Elsehost' }).text, '$ eh up devbox   (from Elsehost)')
+})

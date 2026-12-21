@@ -1,18 +1,30 @@
-// Display helpers for offload.yml, the project manifest, shared by the
+// Display helpers for elsehost.yaml, the project manifest, shared by the
 // renderer and tests. The runtime owns the manifest: the app only shows it and
 // opens it for editing.
 
 import type { HookPhase, RuntimeManifest, RuntimePlan, RuntimeProblem, RuntimeService } from './types'
 
+/** The project file's name for new projects. */
+export const PROJECT_FILE = 'elsehost.yaml'
+
+/**
+ * The name of a project's file: elsehost.yaml, or offload.yml in projects
+ * created before the rename (the runtime still reads it).
+ */
+export function projectFileName(plan: Pick<RuntimePlan, 'projectFile' | 'manifest'> | undefined): string {
+  const path = plan?.projectFile || plan?.manifest?.file
+  return path?.split(/[\\/]/).pop() || PROJECT_FILE
+}
+
 /** Where a project's setup stands, as far as the app can tell. */
 export type ManifestState =
   /** The runtime predates manifests. */
   | 'unsupported'
-  /** offload.yml will be created from detection. */
+  /** The project file will be created from detection. */
   | 'draft'
-  /** offload.yml has problems to fix before the project can start. */
+  /** The project file has problems to fix before the project can start. */
   | 'invalid'
-  /** offload.yml runs a session-format project file. */
+  /** The project file is in the older session format. */
   | 'session'
   | 'ready'
 
@@ -32,7 +44,7 @@ export function canStart(plan: RuntimePlan | undefined): boolean {
   return !plan.report || plan.report.ok
 }
 
-/** Whether offload.yml has problems that keep the project from starting. */
+/** Whether the project file has problems that keep the project from starting. */
 export function isManifestInvalid(plan: RuntimePlan | undefined): boolean {
   return Boolean(plan?.manifest && !plan.manifest.valid)
 }

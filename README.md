@@ -5,24 +5,25 @@
 Elsehost runs your projects on another machine (a home server, a VPS, a
 spare PC) while you keep editing locally. Code syncs both ways and the
 project's ports open on `localhost`. Projects don't need to be dockerized:
-Elsehost detects how a project runs and writes it down in `offload.yml`, a
+Elsehost detects how a project runs and writes it down in `elsehost.yaml`, a
 manifest the project's developers own and edit: scripts to run (each wrapped
 in its own container), images, Dockerfiles, dependencies, and hooks.
 
 This repository is the desktop app for macOS, Windows, and Linux. It drives
-the Elsehost runtime (`offload`, from `rocketbyte/offload-runtime`), which is
+the Elsehost runtime (the `eh` CLI, from `rocketbyte/elsehost-cli`), which is
 bundled with the app.
 
 ## Features
 
 - **Projects**: add any project folder, pick a host, and start or stop it.
   See its status, forwarded `localhost` links, containers, and logs.
-- **Manifests**: projects run from `offload.yml`. When a folder doesn't
+- **Manifests**: projects run from `elsehost.yaml` (projects created before
+  the rename keep their `offload.yml`, which still works). When a folder doesn't
   have one, Elsehost detects the project (Compose files; Nx, Turborepo, and
   npm, pnpm, or Yarn workspaces; Node.js, Python, Go, Ruby, and Rust apps;
   and the databases they use) and creates it, marking guesses to check.
   "How it runs" shows the services, their ports and dependencies, the hooks,
-  and any problems in the file with their line numbers. "Edit offload.yml"
+  and any problems in the file with their line numbers. "Edit elsehost.yaml"
   opens it in your editor, and Elsehost reads it again when you come back.
   "Eject" turns the services into a `compose.yaml` you maintain.
 - **Hosts**: save the servers you run on (from `~/.ssh/config` or
@@ -33,7 +34,8 @@ bundled with the app.
   container counts, always visible.
 - **Containers**: every container across all hosts, searchable, with streamed
   logs.
-- **Command line**: the app puts the `offload` command on your PATH, so
+- **Command line**: the app puts the `eh` command on your PATH (also as
+  `elsehost`, and as `offload`, its name before the rename), so
   everything it does also works from a terminal, and what you do there
   shows up in the app. The CLI can also be installed on its own from
   [rocketbyte/offload-releases](https://github.com/rocketbyte/offload-releases).
@@ -44,7 +46,7 @@ Requirements: Node.js 22+ and a runtime build (CLI + agent bundle).
 
 ```sh
 npm install
-npm run runtime   # copies ../offload-runtime/build into resources/runtime/<os>-<arch>
+npm run runtime   # copies ../elsehost-cli/build into resources/runtime/<os>-<arch>
 npm run dev       # starts the app with hot reload
 ```
 
@@ -70,8 +72,8 @@ src/
 ```
 
 - **Runtime contract.** The app reads the runtime's JSON output
-  (`offload inspect --json`, `offload doctor --json`,
-  `offload up --dry-run --json`). The types in `src/shared/types.ts` mirror
+  (`eh inspect --json`, `eh doctor --json`,
+  `eh up --dry-run --json`). The types in `src/shared/types.ts` mirror
   it. The runtime only adds fields to that format, never renames or removes
   them.
 - **State.** Saved hosts, projects, and settings live in `state.json` in the
@@ -116,7 +118,7 @@ repository and verify it against the release's `SHA256SUMS`
 To release:
 
 1. Release the runtime first if needed (see `BUILDING.md` in
-   offload-runtime), then set `elsehost.runtimeVersion` to it.
+   elsehost-cli), then set `elsehost.runtimeVersion` to it.
 2. Bump `version` in `package.json`, commit, and push a matching tag, for
    example `git tag v0.2.0 && git push origin v0.2.0`.
 3. `.github/workflows/release.yml` builds and signs the installers on macOS,

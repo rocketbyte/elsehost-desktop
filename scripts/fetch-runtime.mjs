@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Puts the offload runtime (CLI + agent bundle) where the app and installers
-// expect it: resources/runtime/<os>-<arch>/, using electron-builder's names
+// Puts the Elsehost runtime (the eh CLI + agent bundle) where the app and
+// installers expect it: resources/runtime/<os>-<arch>/, using electron-builder's names
 // (os: mac, win, linux; arch: x64, arm64). The CLI and agent bundle must come
 // from the same build, because their versions have to match exactly.
 //
 // Usage:
 //   node scripts/fetch-runtime.mjs
 //       Copies a local runtime build for this computer, from
-//       $ELSEHOST_RUNTIME_DIR or ../offload-runtime/build.
+//       $ELSEHOST_RUNTIME_DIR or ../elsehost-cli/build.
 //
 //   node scripts/fetch-runtime.mjs --release [--os mac] [--arch arm64 ...]
 //       Downloads the release bundles for the runtime version pinned in
@@ -18,7 +18,7 @@
 //
 //   node scripts/fetch-runtime.mjs --bundle-dir <dir> [--os ...] [--arch ...]
 //       Same as --release, but reads bundles and SHA256SUMS from a local
-//       directory (such as offload-runtime/build/release).
+//       directory (such as elsehost-cli/build/release).
 //
 //   --runtime-version <v> overrides the pinned version, for example to test a
 //   pre-release.
@@ -56,7 +56,18 @@ const fail = (message) => {
 if (!GO_OS[values.os]) fail(`Unsupported --os ${values.os} (use mac, win, or linux).`)
 for (const arch of values.arch) if (!GO_ARCH[arch]) fail(`Unsupported --arch ${arch} (use x64 or arm64).`)
 
-const executable = (os) => (os === 'win' ? 'offload.exe' : 'offload')
+const exe = (os, name) => (os === 'win' ? `${name}.exe` : name)
+/** The CLI's name in the app: eh. */
+const executable = (os) => exe(os, 'eh')
+
+/** The CLI in a runtime build or bundle: eh, or offload before the rename. */
+async function findCli(dir, os) {
+  for (const name of ['eh', 'offload']) {
+    const path = join(dir, exe(os, name))
+    if (await exists(path)) return path
+  }
+  return join(dir, executable(os))
+}
 const targetDir = (os, arch) => join(root, 'resources', 'runtime', `${os}-${arch}`)
 
 async function exists(path) {
@@ -81,14 +92,14 @@ async function install(os, arch, cli, agents) {
 // ---------------------------------------------------------------------------
 
 async function fromLocalBuild() {
-  const source = resolve(process.env.ELSEHOST_RUNTIME_DIR ?? join(root, '..', 'offload-runtime', 'build'))
+  const source = resolve(process.env.ELSEHOST_RUNTIME_DIR ?? join(root, '..', 'elsehost-cli', 'build'))
   const os = BUILDER_OS[process.platform]
-  const cli = join(source, executable(os))
+  const cli = await findCli(source, os)
   const agents = join(source, 'offload-agents.tar.gz')
   for (const file of [cli, agents]) {
     if (!(await exists(file))) {
       fail(
-        `Missing ${file}.\nBuild the runtime first (go run scripts/build.go in offload-runtime) or set ELSEHOST_RUNTIME_DIR.`
+        `Missing ${file}.\nBuild the runtime first (go run scripts/build.go in elsehost-cli) or set ELSEHOST_RUNTIME_DIR.`
       )
     }
   }
@@ -171,7 +182,9 @@ async function fromBundles(readAsset) {
       // Relative paths: GNU tar on Windows treats "C:\..." as a remote host.
       tar(work, ['-xzf', name, '-C', folder])
       const agents = await slimAgents(work, folder)
-      await install(values.os, arch, join(extracted, executable(values.os)), agents)
+      const cli = await findCli(extracted, values.os)
+      if (!(await exists(cli))) fail(`${name} has no CLI.`)
+      await install(values.os, arch, cli, agents)
     }
   } finally {
     await rm(work, { recursive: true, force: true })

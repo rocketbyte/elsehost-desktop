@@ -26,7 +26,7 @@ import { openForward, primaryForward } from '../lib/open'
 import { LocalLink, ShareAllButton, ShareButton, ShareLink, SharingTab, useCanShare, useShares } from './sharing'
 import { forwardLabel } from '@shared/ports'
 import { startProject } from '../lib/start'
-import { isManifestInvalid } from '@shared/manifest'
+import { isManifestInvalid, projectFileName } from '@shared/manifest'
 
 /** Containers for a project plus the remote-port → localhost-port map. */
 function useProjectRuntime(project: Project | undefined, status: ProjectStatus | undefined) {
@@ -56,7 +56,7 @@ async function removeProject(project: Project, running: boolean): Promise<boolea
   const message =
     `Remove ${project.name}?\n\n` +
     'Everything it created on its host is deleted: its containers, volumes (with their data, such as databases), ' +
-    'the images built for it, and its folder there. The project folder on this computer and its offload.yml are not touched.'
+    'the images built for it, and its folder there. The project folder on this computer and its project file are not touched.'
   if (!window.confirm(message)) return false
   toast('info', `Removing ${project.name}…`, 'Deleting what it created on its host. Large folders take a few minutes.')
   try {
@@ -85,6 +85,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
   const busy = state === 'starting' || state === 'stopping' || checking
   const primary = primaryForward(status?.plan?.forwards)
   const startBlocked = isManifestInvalid(status?.plan)
+  const file = projectFileName(status?.plan)
   return (
     <span onClick={(event) => event.stopPropagation()}>
       {state === 'running' ? (
@@ -92,7 +93,7 @@ function ProjectActions({ project, status }: { project: Project; status?: Projec
           <Square size={15} />
         </button>
       ) : (
-        <button className="icon-btn play" title={startBlocked ? 'Fix offload.yml first' : checking ? 'Checking its ports…' : 'Start'} aria-label="Start" disabled={busy || startBlocked} onClick={() => void startProject(project)}>
+        <button className="icon-btn play" title={startBlocked ? `Fix ${file} first` : checking ? 'Checking its ports…' : 'Start'} aria-label="Start" disabled={busy || startBlocked} onClick={() => void startProject(project)}>
           {checking ? <Spinner size={14} /> : <Play size={16} />}
         </button>
       )}
@@ -318,6 +319,7 @@ export function ProjectDetail({ id }: { id: string }) {
   const plan = status?.plan
   const primary = primaryForward(plan?.forwards)
   const startBlocked = isManifestInvalid(plan)
+  const file = projectFileName(plan)
 
   return (
     <div className="page">
@@ -355,7 +357,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <Square size={14} /> Stop
             </button>
           ) : (
-            <button className="btn primary" disabled={busy || startBlocked} title={startBlocked ? 'Fix the problems in offload.yml first' : undefined} onClick={() => void startProject(project)}>
+            <button className="btn primary" disabled={busy || startBlocked} title={startBlocked ? `Fix the problems in ${file} first` : undefined} onClick={() => void startProject(project)}>
               {checking ? <Spinner /> : <Play size={15} />} {checking ? 'Checking ports…' : state === 'starting' ? 'Starting…' : 'Start'}
             </button>
           )}
@@ -465,7 +467,7 @@ export function ProjectDetail({ id }: { id: string }) {
       )}
       {tab === 'sharing' && canShare && <SharingTab project={project} forwards={plan?.forwards ?? []} running={state === 'running'} />}
       {tab === 'logs' && (
-        <LogViewer source={`project:${project.id}`} tall placeholder="Start or stop the project, here or with offload in a terminal, to see its output here." />
+        <LogViewer source={`project:${project.id}`} tall placeholder="Start or stop the project, here or with eh in a terminal, to see its output here." />
       )}
       {tab === 'config' && (
         <div className="grid cols-2">
@@ -485,7 +487,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 <dd title={project.path}>{project.path}</dd>
                 <dt>Project file</dt>
                 <dd>
-                  {plan?.manifest && !plan.manifest.exists ? 'offload.yml (created on first start)' : 'offload.yml'}
+                  {plan?.manifest && !plan.manifest.exists ? `${file} (created on first start)` : file}
                 </dd>
                 {plan?.composeFile && (
                   <>

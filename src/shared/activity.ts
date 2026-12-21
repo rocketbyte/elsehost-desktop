@@ -1,11 +1,11 @@
-// A project's activity log, written by the runtime (.offload/activity.log):
+// A project's activity log, written by the runtime (.elsehost/activity.log):
 // what up, down, start, stop, and remove printed, from the app or from a
 // terminal, as JSON Lines. Pure and dependency-free.
 
 import type { LogStream } from './types'
 
-/** The log, relative to the project folder. */
-export const ACTIVITY_FILE = '.offload/activity.log'
+/** The log, relative to the project's state folder (.elsehost, or .offload before the rename). */
+export const ACTIVITY_FILE = 'activity.log'
 
 /** What the app sets OFFLOAD_CLIENT to, so its own runs can be told apart. */
 export const ELSEHOST_CLIENT = 'Elsehost'
@@ -53,9 +53,12 @@ export function splitActivity(text: string): { entries: ActivityEntry[]; rest: s
   return { entries, rest }
 }
 
+/** The CLI names a run's first line starts with: eh, or offload before the rename. */
+const RUN_PREFIXES = ['eh ', 'elsehost ', 'offload ']
+
 /** Whether an entry is a run's first: the command that started it. */
 export function isRunStart(entry: ActivityEntry): boolean {
-  return entry.stream === 'system' && !entry.outcome && entry.text.startsWith('offload ')
+  return entry.stream === 'system' && !entry.outcome && RUN_PREFIXES.some((prefix) => entry.text.startsWith(prefix))
 }
 
 /** Whether an entry is a run's last: its outcome. */

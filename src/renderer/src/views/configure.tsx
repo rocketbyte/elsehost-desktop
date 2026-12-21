@@ -1,6 +1,6 @@
 // Configuring a project with the developer's own Claude Code. The runtime
 // confines Claude Code to reading the project and proposing a valid
-// offload.yml; this dialog asks for consent, shows what it does as it does
+// project file; this dialog asks for consent, shows what it does as it does
 // it, and lets the developer review the proposal before anything is written.
 // Nothing here starts the project.
 
@@ -48,11 +48,13 @@ interface ConfigureDialogProps {
   path: string
   claude: NonNullable<ConfigureCheck['claude']>
   onClose: () => void
-  /** Called after the proposal is applied to offload.yml. */
+  /** The project file's name, such as elsehost.yaml. */
+  file: string
+  /** Called after the proposal is applied to the project file. */
   onApplied: () => void
 }
 
-export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureDialogProps) {
+export function ConfigureDialog({ path, claude, file, onClose, onApplied }: ConfigureDialogProps) {
   const [stage, setStage] = useState<Stage>('consent')
   const [events, setEvents] = useState<ConfigureEvent[]>([])
   const [failure, setFailure] = useState<string>()
@@ -114,7 +116,7 @@ export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureD
     try {
       if (action === 'apply') {
         await api.configure.apply(path)
-        toast('success', 'Updated offload.yml', 'Nothing was started. Start the project when you’re ready.')
+        toast('success', `Updated ${file}`, 'Nothing was started. Start the project when you’re ready.')
         onApplied()
       } else {
         await api.configure.discard(path)
@@ -163,7 +165,7 @@ export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureD
           </button>
         )}
         <button className="btn primary" disabled={busy !== null || proposal?.stale} onClick={() => void finish('apply')}>
-          {busy === 'apply' ? <Spinner /> : <CircleCheck size={14} />} Apply to offload.yml
+          {busy === 'apply' ? <Spinner /> : <CircleCheck size={14} />} Apply to {file}
         </button>
       </>
     )
@@ -177,7 +179,7 @@ export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureD
       onClose={close}
       footer={footer}
     >
-      {stage === 'consent' && <Consent />}
+      {stage === 'consent' && <Consent file={file} />}
       {(stage === 'running' || stage === 'failed') && (
         <>
           <ol className="configure-timeline" ref={timeline}>
@@ -190,19 +192,19 @@ export function ConfigureDialog({ path, claude, onClose, onApplied }: ConfigureD
               </li>
             )}
           </ol>
-          {stage === 'failed' && <Banner kind="error" title="No proposal">{failure ?? 'Claude Code stopped without proposing an offload.yml.'} Nothing was changed.</Banner>}
+          {stage === 'failed' && <Banner kind="error" title="No proposal">{failure ?? `Claude Code stopped without proposing an ${file}.`} Nothing was changed.</Banner>}
         </>
       )}
-      {stage === 'review' && proposal && <Review proposal={proposal} answers={answers} onAnswer={setAnswers} />}
+      {stage === 'review' && proposal && <Review proposal={proposal} answers={answers} onAnswer={setAnswers} file={file} />}
     </Modal>,
     document.body
   )
 }
 
-function Consent() {
+function Consent({ file }: { file: string }) {
   return (
     <div className="configure-consent">
-      <p>Elsehost will ask your Claude Code to read this project and propose an offload.yml for it.</p>
+      <p>Elsehost will ask your Claude Code to read this project and propose an {file} for it.</p>
       <ul>
         <li>
           <FileSearch size={14} /> It reads the project’s files, except secrets (.env files, keys), .git, dependencies, and build output.
@@ -254,13 +256,13 @@ function TimelineItem({ event }: { event: ConfigureEvent }) {
 
 const WHERE_TITLES: Record<string, string> = { container: 'In a container', server: 'On the server', local: 'On this computer' }
 
-function Review({ proposal, answers, onAnswer }: { proposal: ConfigureProposal; answers: string[]; onAnswer: (answers: string[]) => void }) {
+function Review({ proposal, answers, onAnswer, file }: { proposal: ConfigureProposal; answers: string[]; onAnswer: (answers: string[]) => void; file: string }) {
   const changes = useMemo(() => diffLines(proposal.current, proposal.proposal), [proposal])
   const commands = proposal.validation?.commands ?? []
   return (
     <div className="configure-review">
       {proposal.stale && (
-        <Banner kind="warning" title="offload.yml changed after this proposal">
+        <Banner kind="warning" title={`${file} changed after this proposal`}>
           Ask Claude Code again so that it starts from the current file.
         </Banner>
       )}
@@ -308,7 +310,7 @@ function Review({ proposal, answers, onAnswer }: { proposal: ConfigureProposal; 
         </div>
       )}
       <div>
-        <div className="setup-section">{proposal.current ? 'Changes to offload.yml' : 'New offload.yml'}</div>
+        <div className="setup-section">{proposal.current ? `Changes to ${file}` : `New ${file}`}</div>
         <pre className="configure-diff">
           {changes.map((change, index) => (
             <span key={index} className={change.added ? 'added' : change.removed ? 'removed' : ''}>

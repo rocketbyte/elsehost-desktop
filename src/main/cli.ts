@@ -1,13 +1,19 @@
-// Puts the offload CLI on the PATH, so that what the app runs can also be
-// used from a terminal, without installing anything else.
+// Puts the eh CLI on the PATH, so that what the app runs can also be used
+// from a terminal, without installing anything else.
 //
 // The layout is the one the standalone installer (install.sh, install.ps1
 // from rocketbyte/offload-releases) uses, so the two take turns cleanly:
 //
-//   macOS, Linux  ~/.local/share/offload/<version>/{offload,offload-agents.tar.gz}
-//                 ~/.local/bin/offload -> the newest of those
-//   Windows       %LOCALAPPDATA%\Programs\offload\{offload.exe,offload-agents.tar.gz}
-//                 on the user's PATH
+//   macOS, Linux  ~/.local/share/offload/<version>/{eh,offload-agents.tar.gz}
+//                 ~/.local/bin/{eh,elsehost,offload} -> the newest of those
+//   Windows       %LOCALAPPDATA%\Programs\offload\{eh,elsehost,offload}.exe
+//                 and offload-agents.tar.gz, on the user's PATH
+//
+// offload is the name from before the rename. Every install has it and it's
+// never another program's, so it's the one the app keeps track of. eh and
+// elsehost are added next to it, unless another program already has the
+// name. Versions installed before the rename have offload in their folder
+// instead of eh.
 //
 // The runtime is copied rather than linked into the app, so the command keeps
 // working when the app moves, updates, or runs from a disk image or an
@@ -17,29 +23,32 @@
 // asking.
 
 import { execFile } from 'node:child_process'
-import { copyFile, chmod, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile, appendFile } from 'node:fs/promises'
+import { copyFile, chmod, link as fsLink, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile, appendFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { CliState, CliStatus } from '@shared/types'
 import { canReplace, channelOf, compareVersions, parseVersion, type Version } from '@shared/version'
-import { bundledRuntimePath, childEnv, isExecutable, resetRuntime, runAt, versionAt } from './runtime'
+import { AGENTS, bundledRuntimePath, childEnv, COMMAND_NAMES, EXECUTABLE, isExecutable, resetRuntime, runAt, versionAt } from './runtime'
 
 const WINDOWS = process.platform === 'win32'
-const EXECUTABLE = WINDOWS ? 'offload.exe' : 'offload'
-const AGENTS = 'offload-agents.tar.gz'
+/** The command the app keeps track of (see above). */
+const TRACKED = WINDOWS ? 'offload.exe' : 'offload'
+/** The commands added next to it. */
+const ALIASES = COMMAND_NAMES.filter((name) => name !== TRACKED)
 /** Installed versions kept (macOS, Linux), so a daemon still running from the previous one keeps its files. */
 const KEEP_VERSIONS = 2
 /** Marks the lines Elsehost adds to a shell startup file. */
+// The text is how earlier lines are found again, so it keeps its old wording.
 const PATH_MARKER = '# Added by Elsehost: the offload command'
 
 function locations() {
   if (WINDOWS) {
     const installDir = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Programs', 'offload')
-    return { binDir: installDir, command: join(installDir, EXECUTABLE), versionsDir: installDir }
+    return { binDir: installDir, command: join(installDir, TRACKED), versionsDir: installDir }
   }
   const binDir = join(homedir(), '.local', 'bin')
-  return { binDir, command: join(binDir, EXECUTABLE), versionsDir: join(homedir(), '.local', 'share', 'offload') }
+  return { binDir, command: join(binDir, TRACKED), versionsDir: join(homedir(), '.local', 'share', 'offload') }
 }
 
 interface Installed {
@@ -120,8 +129,10 @@ async function install(own: string, previous: Installed | undefined): Promise<vo
   if (WINDOWS) {
     await mkdir(binDir, { recursive: true })
     const source = dirname(bundledRuntimePath())
-    await copyFile(join(source, EXECUTABLE), command)
+    const main = join(binDir, EXECUTABLE)
+    await copyFile(join(source, EXECUTABLE), main)
     await copyFile(join(source, AGENTS), join(binDir, AGENTS))
+    for (const name of COMMAND_NAMES) if (name !== EXECUTABLE) await windowsAlias(main, join(binDir, name))
     await addWindowsPath(binDir)
   } else {
     const destination = join(versionsDir, own)
@@ -132,14 +143,44 @@ async function install(own: string, previous: Installed | undefined): Promise<vo
       await rename(command, `${command}.old`)
       await rename(join(binDir, AGENTS), join(binDir, `${AGENTS}.old`)).catch(() => undefined)
     }
-    const temporary = `${command}.elsehost-${process.pid}`
-    await rm(temporary, { force: true })
-    await symlink(join(destination, EXECUTABLE), temporary)
-    await rename(temporary, command)
+    await link(join(destination, EXECUTABLE), command)
+    await linkAliases(join(destination, EXECUTABLE))
     await pruneVersions(versionsDir, own)
   }
   resetRuntime()
   if (restart) await quietly(command, ['daemon', 'start'])
+}
+
+/** Points a command at a runtime, atomically (macOS, Linux). */
+async function link(target: string, command: string): Promise<void> {
+  const temporary = `${command}.elsehost-${process.pid}`
+  await rm(temporary, { force: true })
+  await symlink(target, temporary)
+  await rename(temporary, command)
+}
+
+/** Whether a command is free for the app to point at the runtime: missing, or a link into the runtime's versions. */
+async function isOurs(command: string): Promise<boolean> {
+  const info = await lstat(command).catch(() => undefined)
+  if (!info) return true
+  if (!info.isSymbolicLink()) return false
+  const target = await readlink(command).catch(() => '')
+  return target.startsWith(locations().versionsDir + '/')
+}
+
+/** Points eh and elsehost at a runtime, leaving alone a command of another program's (macOS, Linux). */
+async function linkAliases(target: string): Promise<void> {
+  const { binDir } = locations()
+  for (const name of ALIASES) {
+    const command = join(binDir, name)
+    if (await isOurs(command)) await link(target, command)
+  }
+}
+
+/** Makes another name for the runtime on Windows: a hard link, or a copy where links aren't possible. */
+async function windowsAlias(main: string, alias: string): Promise<void> {
+  await rm(alias, { force: true })
+  await fsLink(main, alias).catch(() => copyFile(main, alias))
 }
 
 /** Adds a folder to the user's PATH on Windows, if it isn't there. */
@@ -244,6 +285,10 @@ export async function ensureCli(): Promise<void> {
     await install(ownText, installed)
   } else if (WINDOWS && installed?.version && canReplace(installed.version, own)) {
     await addWindowsPath(binDir)
+  } else if (!WINDOWS && state === 'installed' && installed?.link && installed.target) {
+    // Installed before the rename, or by an installer that found eh taken:
+    // add the new names that are free now.
+    await linkAliases(installed.target)
   }
 }
 

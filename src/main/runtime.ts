@@ -1,4 +1,4 @@
-// Locates and runs the bundled offload runtime. Every invocation uses
+// Locates and runs the bundled Elsehost runtime (the eh CLI). Every invocation uses
 // execFile/spawn with an argument array (never a shell), so user-provided
 // values can't be interpreted as shell syntax.
 
@@ -6,12 +6,24 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import { canReplace, parseVersion } from '@shared/version'
 
-const EXECUTABLE = process.platform === 'win32' ? 'offload.exe' : 'offload'
+const WINDOWS = process.platform === 'win32'
+const exe = (name: string): string => (WINDOWS ? `${name}.exe` : name)
+
+/** The runtime's executable: eh, as the app bundles it. */
+export const EXECUTABLE = exe('eh')
+/**
+ * The names the runtime is installed under for the terminal. offload is
+ * always among them (it's the name from before the rename), so it's what
+ * the app keeps track of; eh and elsehost are added next to it.
+ */
+export const COMMAND_NAMES = ['eh', 'elsehost', 'offload'].map(exe)
+/** The agent bundle that sits next to every copy of the runtime. */
+export const AGENTS = 'offload-agents.tar.gz'
 
 /** electron-builder's platform names, used for resources/runtime/<os>-<arch>. */
 const BUILDER_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'mac', win32: 'win', linux: 'linux' }
@@ -77,27 +89,47 @@ export function bundledRuntimePath(): string {
 }
 
 /**
- * Where offload is installed for the terminal: by Elsehost or install.sh at
- * these locations first, then anywhere on the PATH.
+ * Where the runtime is installed for the terminal: by Elsehost or the
+ * install scripts at these locations first, then anywhere on the PATH, as
+ * offload, elsehost or eh.
  */
 export function commandCandidates(): string[] {
-  const list =
-    process.platform === 'win32'
-      ? [join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Programs', 'offload', EXECUTABLE)]
-      : [join(homedir(), '.local', 'bin', EXECUTABLE)]
-  for (const dir of (childEnv().PATH ?? '').split(delimiter)) {
-    if (dir && !list.includes(join(dir, EXECUTABLE))) list.push(join(dir, EXECUTABLE))
+  const installDir = WINDOWS
+    ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Programs', 'offload')
+    : join(homedir(), '.local', 'bin')
+  const dirs = [installDir, ...(childEnv().PATH ?? '').split(delimiter).filter(Boolean)]
+  const list: string[] = []
+  // offload first: every install has it, and it's never another program.
+  for (const name of [...COMMAND_NAMES].reverse()) {
+    for (const dir of dirs) {
+      const path = join(dir, name)
+      if (!list.includes(path)) list.push(path)
+    }
   }
   return list
 }
 
-/** The offload the terminal runs, other than the app's own copy. */
+/**
+ * Whether a command found on the PATH is this runtime. eh and elsehost are
+ * short, common names, so one is used only when its agent bundle is next to
+ * it: another program called eh is never run.
+ */
+async function isRuntime(path: string, real: string): Promise<boolean> {
+  const name = path.split(/[\\/]/).pop()?.toLowerCase()
+  if (name === exe('offload')) return true
+  return access(join(dirname(real), AGENTS)).then(
+    () => true,
+    () => false
+  )
+}
+
+/** The runtime the terminal runs, other than the app's own copy. */
 export async function terminalRuntime(): Promise<string | undefined> {
   const bundled = await realpath(bundledRuntimePath()).catch(() => bundledRuntimePath())
   for (const path of commandCandidates()) {
     if (!(await isExecutable(path))) continue
     const real = await realpath(path).catch(() => path)
-    if (real !== bundled) return path
+    if (real !== bundled && (await isRuntime(path, real))) return path
   }
   return undefined
 }
@@ -151,7 +183,7 @@ async function resolveRuntime(): Promise<ResolvedRuntime> {
     return { path: bundled, version: bundledVersion, source: 'bundled', bundledVersion }
   }
   if (terminal) return { path: terminal, version: terminalVersion, source: 'terminal' }
-  throw new Error('The Elsehost runtime (offload) was not found. Reinstall the app or set its path in Settings.')
+  throw new Error('The Elsehost runtime (eh) was not found. Reinstall the app or set its path in Settings.')
 }
 
 export function currentRuntime(): Promise<ResolvedRuntime> {
@@ -243,7 +275,7 @@ export async function runJson<T>(args: string[], options?: RunOptions): Promise<
     // A runtime older than the app doesn't have its newer commands.
     if (/unknown (command|flag)/.test(result.stderr)) {
       throw new Error(
-        `The Elsehost runtime (${await locateRuntime()}) is older than this app and can’t run “offload ${args[0]}”. Update the runtime, then try again.`
+        `The Elsehost runtime (${await locateRuntime()}) is older than this app and can’t run “eh ${args[0]}”. Update the runtime, then try again.`
       )
     }
     const message = result.stderr.trim().split('\n').pop()

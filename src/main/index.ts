@@ -112,7 +112,7 @@ async function main(): Promise<void> {
   startAutoUpdates()
   // Put offload on the PATH (or update it) without delaying the window. A
   // new runtime is then used for the projects' next refresh.
-  void ensureCli().catch((error: unknown) => console.error('Unable to install the offload command:', error))
+  void ensureCli().catch((error: unknown) => console.error('Unable to install the eh command:', error))
 
   app.on('second-instance', () => {
     if (!window) return open()
