@@ -5,6 +5,8 @@
 // `offload up --dry-run --json`). The runtime treats those field names as a
 // contract, so these types only ever gain optional fields.
 
+import type { HostPower, PowerResult, PowerSettings } from './power'
+
 // ---------------------------------------------------------------------------
 // Runtime JSON
 // ---------------------------------------------------------------------------
@@ -597,6 +599,14 @@ export interface ElsehostApi {
     setRoute(id: string, route: string): Promise<void>
     remove(id: string): Promise<void>
     refresh(id: string): Promise<void>
+    /** How the host turns on and off, or null if that isn't set. */
+    power(id: string): Promise<HostPower | null>
+    /** Saves how the host turns on and off; false if the user didn't allow its commands. */
+    setPower(id: string, settings: PowerSettings): Promise<boolean>
+    /** Turns the host on, and waits until it's ready. */
+    turnOn(id: string): Promise<PowerResult>
+    /** Turns the host off. In use, it's left on (see inUse) unless forced. */
+    turnOff(id: string, force: boolean): Promise<PowerResult>
   }
 
   projects: {
@@ -902,6 +912,10 @@ export const Channels = {
   hostsSetRoute: 'hosts:set-route',
   hostsRemove: 'hosts:remove',
   hostsRefresh: 'hosts:refresh',
+  hostsPower: 'hosts:power',
+  hostsSetPower: 'hosts:set-power',
+  hostsTurnOn: 'hosts:turn-on',
+  hostsTurnOff: 'hosts:turn-off',
   projectsChooseFolder: 'projects:choose-folder',
   projectsPreview: 'projects:preview',
   projectsAdd: 'projects:add',

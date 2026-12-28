@@ -367,6 +367,12 @@ export class Live {
     return promise
   }
 
+  /** Shows a host that was just turned off as offline, without waiting for a check to time out. */
+  markOff(hostId: string): void {
+    const previous = this.hosts.get(hostId)
+    this.setHost({ hostId, info: previous?.info, health: 'offline', error: 'It was turned off.', refreshing: false, updatedAt: new Date().toISOString() })
+  }
+
   private async inspect(hostId: string): Promise<void> {
     const host = this.host(hostId)
     if (!host) return
@@ -536,7 +542,8 @@ export class Live {
     try {
       const code = await runStreaming(args, {
         cwd: project.path,
-        timeoutMs: 10 * 60_000,
+        // Starting can include turning the host on.
+        timeoutMs: 20 * 60_000,
         onLine: (line, stream) => {
           if (line.trim()) lastLine = line.trim()
           this.log(source, stream, line)

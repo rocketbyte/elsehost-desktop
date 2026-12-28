@@ -842,3 +842,10 @@ td.nowrap { white-space: nowrap; }
 .share-option { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 14px; font-weight: 550; cursor: pointer; }
 .share-option input { margin-top: 3px; }
 .share-option .hint { display: block; font-weight: 400; color: var(--text-3); font-size: 12px; margin-top: 2px; }
+
+/* A host's power settings. */
+.power-choices { gap: 10px; }
+.power-choices .toggle { font-weight: 400; font-size: 13px; }
+.power-schedule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-left: 21px; }
+.power-schedule .input { width: 130px; }
+.power-schedule .segmented button { padding: 0 9px; }
