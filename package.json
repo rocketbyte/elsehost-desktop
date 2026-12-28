@@ -1,7 +1,7 @@
 {
   "name": "elsehost-desktop",
   "productName": "Elsehost",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Run your Docker projects on another machine and use them on localhost.",
   "main": "./out/main/index.js",
   "author": "RotByte SRL",
@@ -45,7 +45,7 @@
   },
   "homepage": "https://elsehost.com",
   "elsehost": {
-    "runtimeVersion": "0.26.0",
+    "runtimeVersion": "0.27.0",
     "runtimeRepository": "rocketbyte/offload-releases",
     "agentPlatforms": [
       "linux_amd64",
