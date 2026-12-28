@@ -91,7 +91,8 @@ jobs:
       matrix:
         include:
           - name: macOS
-            runner: macos-15
+            # Intel: GitHub often has no Apple silicon machine free. It builds for both.
+            runner: macos-15-intel
             os: mac
             builder: --mac
           - name: Windows
