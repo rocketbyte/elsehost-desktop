@@ -1,7 +1,24 @@
 // Pure helpers for sharing on the internet, used by the renderer and tested
 // directly.
 
-import type { RuntimeForward, RuntimeShare, ShareMetrics } from './types'
+import type { ProjectShares, RuntimeForward, RuntimeShare, ShareMetrics } from './types'
+
+/** How often a project's shares are read while one is being started. */
+const FAST_READ_MS = 3_000
+/** How often they're read otherwise: they rarely change on their own. */
+const SLOW_READ_MS = 60_000
+
+/** Whether a share is starting or has a problem, or the shares couldn't be read. */
+export function isUnsettled({ shares, error }: Pick<ProjectShares, 'shares' | 'error'>): boolean {
+  return !!error || shares.some((share) => share.state === 'starting' || share.state === 'error')
+}
+
+/** When to read shares again. One that stays unsettled, after that many reads, is read less and less often. */
+export function nextReadMs(shares: Pick<ProjectShares, 'shares' | 'error' | 'pending'>, unsettledReads: number): number {
+  if (shares.pending.length) return FAST_READ_MS
+  if (!isUnsettled(shares)) return SLOW_READ_MS
+  return Math.min(FAST_READ_MS * 2 ** Math.max(0, unsettledReads - 1), SLOW_READ_MS)
+}
 
 /** The share of the port that opens at localPort on this computer. */
 export function shareForPort(shares: readonly RuntimeShare[], localPort: number): RuntimeShare | undefined {

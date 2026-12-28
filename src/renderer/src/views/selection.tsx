@@ -53,9 +53,18 @@ export function useRunControls(path: string, plan: RuntimePlan, running: boolean
       setStatus(undefined)
       return
     }
-    void refresh()
-    const timer = setInterval(() => void refresh(), STATUS_INTERVAL_MS)
-    return () => clearInterval(timer)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    // Each read waits for the last one, which can be slow, and for the window to show.
+    const read = async (): Promise<void> => {
+      if (!document.hidden) await refresh()
+      if (!stopped) timer = setTimeout(() => void read(), STATUS_INTERVAL_MS)
+    }
+    void read()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
   }, [running, selection, refresh])
 
   if (!selection || !plan.manifest?.exists || selection.names.length === 0) return null
