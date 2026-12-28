@@ -4,7 +4,7 @@
 // each project's shares, reads them again in the background, and tells the
 // window when they change.
 //
-// Shares are read every few seconds while one is starting, and less often
+// Shares are read every few seconds while one is starting, and once a minute
 // otherwise; only for running projects, and only while the window is open.
 // Cloudflare tokens for custom domains come from the token store and reach
 // the runtime on standard input. A project's share actions run one at a time,
@@ -22,15 +22,10 @@ import type {
   StartShareInput,
   StopShareResult
 } from '@shared/types'
+import { isUnsettled, nextReadMs } from '@shared/shares'
 import { run, runJson } from './runtime'
 import type { TokenStore } from './tokens'
 
-/** How often a running project's shares are read. */
-const LIST_INTERVAL_MS = 15_000
-/** How often a running project without shares is read (it may be shared from a terminal). */
-const IDLE_INTERVAL_MS = 30_000
-/** How often they're read while one is starting or has a problem. */
-const BUSY_INTERVAL_MS = 3_000
 /** Starting shares waits for their addresses, and for their names to resolve. */
 const START_TIMEOUT_MS = 5 * 60_000
 
@@ -49,6 +44,8 @@ export class Shares {
   private state = new Map<string, ProjectShares>()
   private reading = new Map<string, Promise<ProjectShares>>()
   private timers = new Map<string, NodeJS.Timeout>()
+  /** How many reads in a row found a project's shares unsettled. */
+  private unsettledReads = new Map<string, number>()
   private visible = true
   private supported: Promise<boolean> | undefined
   /** Each project's share actions, one after another. */
@@ -213,7 +210,7 @@ export class Shares {
         if (known?.shares.length || known?.error) this.set({ ...known, shares: [], error: undefined })
         clearTimeout(this.timers.get(project.id))
         this.timers.delete(project.id)
-      } else if (!this.timers.has(project.id) && !this.reading.has(project.id)) {
+      } else if (this.visible && !this.timers.has(project.id) && !this.reading.has(project.id)) {
         void this.refresh(project.id)
       }
     }
@@ -237,14 +234,14 @@ export class Shares {
     const project = this.projects().find((p) => p.id === projectId)
     if (!project?.running || !this.visible) return
     const current = this.get(projectId)
-    const busy = current.pending.length > 0 || current.shares.some((s) => s.state === 'starting' || s.state === 'error')
-    const idle = !current.shares.length && !current.error
+    const unsettledReads = isUnsettled(current) && !current.pending.length ? (this.unsettledReads.get(projectId) ?? 0) + 1 : 0
+    this.unsettledReads.set(projectId, unsettledReads)
     this.timers.set(
       projectId,
       setTimeout(() => {
         this.timers.delete(projectId)
         void this.refresh(projectId)
-      }, busy ? BUSY_INTERVAL_MS : idle ? IDLE_INTERVAL_MS : LIST_INTERVAL_MS)
+      }, nextReadMs(current, unsettledReads))
     )
   }
 
@@ -275,6 +272,7 @@ export class Shares {
   private forget(projectId: string): void {
     clearTimeout(this.timers.get(projectId))
     this.timers.delete(projectId)
+    this.unsettledReads.delete(projectId)
     this.state.delete(projectId)
   }
 }

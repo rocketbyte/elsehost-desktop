@@ -9,7 +9,7 @@ import { migrate } from '../src/main/migrate.ts'
 import { LOCAL_TARGET, hostInputProblem, isLocalHost, isValidSshTarget } from '../src/shared/logic.ts'
 import type { CloudflareDomain, RuntimeShare } from '../src/shared/types.ts'
 import { writeFile } from 'node:fs/promises'
-import { canStopAlone, connectorsOf, hostLabelProblem, shareKind, unsharedPorts } from '../src/shared/shares.ts'
+import { canStopAlone, connectorsOf, hostLabelProblem, nextReadMs, shareKind, unsharedPorts } from '../src/shared/shares.ts'
 
 const tunnelId = '0b5a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d'
 const token = Buffer.from(JSON.stringify({ a: 'account', t: tunnelId.toUpperCase(), s: 'c2VjcmV0' })).toString('base64')
@@ -194,4 +194,14 @@ test('share helpers', () => {
     classes.items.map((i) => i.count),
     [12, 1, 3, 4]
   )
+})
+
+test('shares are read often only while one starts, and ever less while a problem stays', () => {
+  const read = (state: RuntimeShare['state'], unsettledReads = 0, pending = 0) =>
+    nextReadMs({ shares: [share({ state })], pending: Array(pending).fill({ localPort: 3000, mode: 'quick' }) }, unsettledReads)
+  assert.equal(read('live'), 60_000)
+  assert.equal(nextReadMs({ shares: [], pending: [] }, 0), 60_000)
+  assert.equal(read('live', 0, 1), 3_000)
+  assert.deepEqual([1, 2, 3, 6, 500].map((reads) => read('error', reads)), [3_000, 6_000, 12_000, 60_000, 60_000])
+  assert.equal(nextReadMs({ shares: [], pending: [], error: 'offline' }, 6), 60_000)
 })

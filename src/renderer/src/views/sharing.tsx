@@ -707,6 +707,10 @@ function useShareMetrics(projectId: string, active: boolean) {
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const read = async (): Promise<void> => {
+      if (document.hidden) {
+        timer = setTimeout(() => void read(), METRICS_INTERVAL_MS)
+        return
+      }
       try {
         const next = await api.shares.metrics(projectId)
         if (stopped) return
@@ -742,6 +746,7 @@ function useShareMetrics(projectId: string, active: boolean) {
 export function SharingTab({ project, forwards, running }: { project: Project; forwards: RuntimeForward[]; running: boolean }) {
   const { shares, pending, error } = useShares(project.id)
   const { entries, history, error: metricsError } = useShareMetrics(project.id, running && shares.length > 0)
+  useEffect(() => void api.shares.refresh(project.id).catch(() => undefined), [project.id])
   const sorted = sharePortsOf(forwards, shares)
   const connectors = connectorsOf(shares)
   const [stoppingAll, setStoppingAll] = useState(false)
