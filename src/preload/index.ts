@@ -32,7 +32,11 @@ const api: ElsehostApi = {
     update: (id, input) => invoke(Channels.hostsUpdate, id, input),
     setRoute: (id, route) => invoke(Channels.hostsSetRoute, id, route),
     remove: (id) => invoke(Channels.hostsRemove, id),
-    refresh: (id) => invoke(Channels.hostsRefresh, id)
+    refresh: (id) => invoke(Channels.hostsRefresh, id),
+    power: (id) => invoke(Channels.hostsPower, id),
+    setPower: (id, settings) => invoke(Channels.hostsSetPower, id, settings),
+    turnOn: (id) => invoke(Channels.hostsTurnOn, id),
+    turnOff: (id, force) => invoke(Channels.hostsTurnOff, id, force)
   },
   projects: {
     chooseFolder: () => invoke(Channels.projectsChooseFolder),

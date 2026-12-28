@@ -5,6 +5,7 @@ import { formatBytes, formatPercent, formatRelative, formatUptime, percentOf } f
 import { AUTO_ROUTE, MAX_CONNECTIONS, aliasFor, connectionInUse, formatPort, hostInputProblem, isLocalHost, isValidSshTarget } from '@shared/logic'
 import { api, attempt, navigate, openDialog, toast, useStore } from '../lib/store'
 import { Banner, EmptyState, HealthPill, Meter, Modal, Spinner } from '../components/ui'
+import { PowerCard, useHostPower } from './power'
 import { ContainerTable } from './projects'
 
 function HostCard({ host }: { host: Host }) {
@@ -186,6 +187,7 @@ export function HostDetail({ id }: { id: string }) {
   const query = useStore((s) => s.query.toLowerCase())
   const [runningOnly, setRunningOnly] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const { power, reload: reloadPower } = useHostPower(host, status?.health)
   const info = status?.info
 
   const containers = useMemo(() => {
@@ -253,11 +255,13 @@ export function HostDetail({ id }: { id: string }) {
       {renaming && <EditHostDialog host={host} onClose={() => setRenaming(false)} />}
 
       {status?.health === 'offline' && (
-        <Banner kind="error" title="Can’t reach this host">
+        <Banner kind={power?.settings.on ? 'info' : 'error'} title={power?.settings.on ? 'This host is off, or can’t be reached' : 'Can’t reach this host'}>
           {status.error}
         </Banner>
       )}
       {status?.health === 'degraded' && status.notice && <Banner kind="warning">{status.notice}</Banner>}
+
+      {!isLocalHost(host) && <PowerCard key={host.id} host={host} health={status?.health ?? 'unknown'} power={power} onChanged={reloadPower} />}
 
       {!info && status?.health !== 'offline' && (
         <div className="card">

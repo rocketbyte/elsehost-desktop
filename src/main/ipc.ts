@@ -8,11 +8,13 @@ import { z } from 'zod'
 import { Channels, type AppState, type Host, type Project, type RuntimeInfo, type RuntimeRemoval, type RuntimeSelection, type RuntimeStatus } from '@shared/types'
 import { ALIAS_PREFIX, AUTO_ROUTE, CONNECTION_ID_PATTERN, LOCAL_TARGET, aliasFor, canBeLocalHost, connectionInUse, hostInputProblem, isLocalHost, isValidSshTarget } from '@shared/logic'
 import { MIN_MOVED_PORT } from '@shared/ports'
+import { WEEK_DAYS } from '@shared/power'
 import { parseAnthropicKey, type AnthropicKeyStore } from './anthropic-key'
 import type { Configure } from './configure'
 import { checkHost, preview, type Live } from './live'
 import { addToPath, cliStatus, useBundled } from './cli'
 import { readNotices } from './notices'
+import { forgetPower, movePower, readPower, savePower, turnOff, turnOn } from './power'
 import { findProjectFile } from './project-file'
 import { currentRuntime, run, runJson, setRuntimeOverride } from './runtime'
 import { assertTrustedSender, isSafeExternalUrl } from './security'
@@ -56,6 +58,21 @@ const shareInput = z
   .strict()
   .refine((input) => input.mode === 'quick' || input.credentialId, 'Choose a Cloudflare account or tunnel.')
   .refine((input) => input.all || input.localPorts.length === 1, 'Choose one port to share.')
+/** One line of shell; longer commands belong in a script. */
+const powerCommand = z.string().max(4096).regex(/^\P{Cc}*$/u, 'Write each command on one line.')
+const powerSettings = z
+  .object({
+    on: powerCommand,
+    off: powerCommand,
+    autoOn: z.boolean(),
+    autoOff: z.boolean(),
+    waitSeconds: z.number().int().min(10).max(600).optional(),
+    schedule: z
+      .object({ days: z.array(z.enum(WEEK_DAYS)).min(1).max(7), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Invalid time.') })
+      .strict()
+      .optional()
+  })
+  .strict()
 const credentialInput = z.object({ kind: z.enum(['account', 'tunnel']), name: z.string().max(200), token: z.string().min(1).max(8192) }).strict()
 const hostToAdd = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ssh'), sshTarget, name: displayName.optional() }).strict(),
@@ -203,6 +220,8 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
     const moved = Boolean(before.alias) && connectionInUse(before).sshTarget !== connectionInUse(after).sshTarget
     await routing.apply(hostId, moved)
     live.reconcile()
+    // Power settings are kept by the name the host is reached by.
+    if (before.sshTarget !== after.sshTarget) await movePower(before.sshTarget, after.sshTarget)
   })
   handle(Channels.hostsSetRoute, z.tuple([id, route]), async (hostId, chosen) => {
     const host = findHost(hostId)
@@ -214,11 +233,13 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
     })
     await routing.apply(hostId)
   })
-  handle(Channels.hostsRemove, z.tuple([id]), (hostId) => {
-    findHost(hostId)
+  handle(Channels.hostsRemove, z.tuple([id]), async (hostId) => {
+    const host = findHost(hostId)
     if (store.get().projects.some((p) => p.hostId === hostId)) {
       throw new Error('Move or remove the projects on this host first.')
     }
+    // A schedule must not keep turning on a host that's gone from here.
+    if (!isLocalHost(host) && (await readPower(host.sshTarget).catch(() => null))) await forgetPower(host.sshTarget)
     store.update((draft) => {
       draft.hosts = draft.hosts.filter((h) => h.id !== hostId)
       if (draft.settings.statusBarHostId === hostId) draft.settings.statusBarHostId = draft.hosts[0]?.id
@@ -227,6 +248,37 @@ export function registerIpc(store: Store, live: Live, configure: Configure, rout
     live.reconcile()
   })
   handle(Channels.hostsRefresh, z.tuple([id]), (hostId) => live.refreshHost(findHost(hostId).id))
+  handle(Channels.hostsPower, z.tuple([id]), (hostId) => readPower(findHost(hostId).sshTarget))
+  handle(Channels.hostsSetPower, z.tuple([id, powerSettings]), async (hostId, settings) => {
+    const host = findHost(hostId)
+    // The page can't make commands run on this computer by itself: the user
+    // allows new ones in a dialog of the operating system's.
+    const current = (await readPower(host.sshTarget))?.settings
+    const added = (['on', 'off'] as const).filter((action) => settings[action] && settings[action] !== current?.[action])
+    if (added.length) {
+      const { response } = await dialog.showMessageBox({
+        type: 'question',
+        message: `Let Elsehost run ${added.length === 1 ? 'this command' : 'these commands'} on this computer?`,
+        detail: added.map((action) => `To turn ${host.name} ${action}:\n${settings[action]}`).join('\n\n'),
+        buttons: ['Allow', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1
+      })
+      if (response !== 0) return false
+    }
+    await savePower(host.sshTarget, settings)
+    return true
+  })
+  handle(Channels.hostsTurnOn, z.tuple([id]), async (hostId) => {
+    const result = await turnOn(findHost(hostId).sshTarget)
+    void live.refreshHost(hostId)
+    return result
+  })
+  handle(Channels.hostsTurnOff, z.tuple([id, z.boolean()]), async (hostId, force) => {
+    const result = await turnOff(findHost(hostId).sshTarget, force)
+    if (result.state === 'off') live.markOff(hostId)
+    return result
+  })
 
   // Projects ---------------------------------------------------------------
 
